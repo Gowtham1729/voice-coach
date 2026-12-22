@@ -33,6 +33,15 @@ struct TakeView: View {
     }
   }
 
+  /// On iPhone the transcript card right above already says when there are no words.
+  private func showsCoaching(for take: PracticeSession) -> Bool {
+    #if os(macOS)
+      true
+    #else
+      take.transcription != nil
+    #endif
+  }
+
   func takeWorkspace(_ session: CoachingSession, take: PracticeSession) -> some View {
     VStack(spacing: 0) {
       StudioScroll {
@@ -48,7 +57,7 @@ struct TakeView: View {
           #endif
           transcriptCard(take)
           // Review already shows the coaching card for a practice with a reference.
-          if !embedded {
+          if !embedded, showsCoaching(for: take) {
             OneTargetRetryCard(session: session, take: take)
           }
           analysisCard(take)
@@ -135,5 +144,6 @@ struct TakeView: View {
       }
     }
     .frame(minHeight: 32)
-  }  #endif
+  }
+  #endif
 }

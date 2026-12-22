@@ -24,9 +24,8 @@ struct RowLabel: View {
   var body: some View {
     HStack(spacing: 14) {
       Image(systemName: symbol)
-        .font(.title3)
+        .font(.system(size: 20))
         .foregroundStyle(Studio.accent)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .frame(width: 30)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {

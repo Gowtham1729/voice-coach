@@ -12,7 +12,13 @@ struct OneTargetRetryCard: View {
   private var isReference: Bool { session.isMimic }
 
   private func line(for plan: CoachingPlan) -> String {
-    guard take.transcription != nil else { return OneTargetRetryStrings.noTranscript }
+    guard take.transcription != nil else {
+      #if os(iOS)
+        // The Mac app gives the reason in an alert when the take is saved.
+        if let notice = model.transcriptionNotice { return notice }
+      #endif
+      return OneTargetRetryStrings.noTranscript
+    }
     if isReference {
       if let evaluation = plan.retryEvaluation {
         if evaluation.verdict == .neutral {

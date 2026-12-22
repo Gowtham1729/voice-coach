@@ -12,7 +12,9 @@ struct ProfileScreen: View {
             "Practices", value: model.sessions.count { !$0.isEmptyLegacy }, format: .number)
           LabeledContent("Takes", value: model.totalTakeCount, format: .number)
           LabeledContent(
-            "Time recorded", value: "\(vcNumber(model.userRecordedDuration / 60, 1)) min")
+            "Time recorded",
+            value: Duration.seconds(model.userRecordedDuration).formatted(
+              .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)))
         }
         Section {
           NavigationLink {
@@ -73,7 +75,9 @@ private struct SettingsScreen: View {
         Text("Transcription")
       } footer: {
         Text(
-          "Apple’s speech model runs on this iPhone. Practices you already have keep their language."
+          model.systemTranscriptionStatus.isReady
+            ? "Apple’s speech model runs on this iPhone. Practices you already have keep their language."
+            : "Practices you already have keep their language."
         )
       }
 

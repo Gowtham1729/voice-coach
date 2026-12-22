@@ -93,10 +93,14 @@ private struct ToastView: View {
       if let message = model.toastMessage {
         Text(message)
           .font(.subheadline.weight(.medium))
+          .multilineTextAlignment(.center)
           .padding(.horizontal, 18)
-          .padding(.vertical, 11)
-          .modifier(ControlGlass())
-          .padding(.horizontal, 20)
+          .padding(.vertical, 8)
+          .frame(maxWidth: .infinity, minHeight: 44)
+          .background(Studio.surface, in: RoundedRectangle(cornerRadius: 22))
+          .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+          // Covers the screen's title and leaves the buttons on both sides free.
+          .padding(.horizontal, 62)
           .transition(.opacity)
           .task(id: message) {
             UIAccessibility.post(notification: .announcement, argument: message)

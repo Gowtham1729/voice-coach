@@ -63,6 +63,9 @@ struct NewPracticeScreen: View {
       .disabled(!model.canStartQuickPractice || opening)
       .overlay { if opening { ProgressView("Opening the video…").padding(24).studioCard() } }
       .navigationTitle("New practice")
+      // The clip screen closes here as the new practice opens in Library, and would bring the
+      // tabs back on top of it.
+      .toolbar(model.destination.isWorkspace ? .hidden : .automatic, for: .tabBar)
       .navigationDestination(isPresented: $writes) { WriteLineScreen() }
       .choosesClip(when: !model.destinationBeforeCreate.isWorkspace, model: model)
       .onChange(of: model.destination) { _, new in if new.isWorkspace { writes = false } }
@@ -199,6 +202,7 @@ private struct WriteLineScreen: View {
       .mainAction()
       .disabled(clean.isEmpty || wordCount > limit || !model.canStartQuickPractice)
       .padding()
+      .background(Studio.background)
     }
   }
 }

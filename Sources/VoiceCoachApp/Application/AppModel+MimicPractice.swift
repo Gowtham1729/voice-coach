@@ -54,7 +54,7 @@ extension AppModel {
           presentError(
             title: "Couldn’t set up the reference",
             error: error,
-            fallback: "Couldn’t prepare this reference.")
+            fallback: "Ichido couldn’t read the audio. Try another clip.")
         }
       }
     }

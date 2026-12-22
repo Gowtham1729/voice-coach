@@ -120,8 +120,8 @@ private struct PhonePracticeRow: View {
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 14) {
       Image(systemName: session.isMimic ? "waveform.path" : "waveform")
+        .font(.system(size: 17))
         .foregroundStyle(Studio.accent)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .frame(width: 24)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {

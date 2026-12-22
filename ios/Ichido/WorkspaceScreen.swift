@@ -41,10 +41,17 @@ struct WorkspaceScreen: View {
     .modifier(
       DeleteTakeDialog(
         takeID: $deletingTake,
-        message: model.selectedSession.map { !$0.isMimic && $0.takeCount == 1 } == true
-          ? "This is the only take, so the practice is deleted too."
-          : "The other takes stay. You can’t undo this."
+        message: deleteTakeMessage
       ) { deleteTake($0) })
+  }
+
+  private var deleteTakeMessage: String {
+    guard let session = model.selectedSession, session.takeCount == 1 else {
+      return "The other takes stay. You can’t undo this."
+    }
+    return session.isMimic
+      ? "The practice and its reference stay. You can’t undo this."
+      : "This is the only take, so the practice is deleted too."
   }
 
   @ViewBuilder
@@ -222,6 +229,7 @@ private struct ReferencePracticeScreen: View {
           .frame(minHeight: 44)
         }
       }
+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       if hidesWords {
         Text("Say it from memory.")
           .font(.title.weight(.medium))

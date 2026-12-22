@@ -7,7 +7,7 @@ struct DeleteTakeDialog: ViewModifier {
   var onDelete: (UUID) -> Void
 
   func body(content: Content) -> some View {
-    content.confirmationDialog(
+    content.alert(
       title,
       isPresented: Binding(
         get: { takeID != nil },

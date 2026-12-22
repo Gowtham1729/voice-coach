@@ -15,6 +15,8 @@ struct TakePlaybackRow<Trailing: View>: View {
   var onPlay: (() -> Void)? = nil
   var onSeek: ((Double) -> Void)? = nil
   var onScrub: ((Double) -> Void)? = nil
+  /// False when nothing follows the buttons, so a phone can use a shorter layout.
+  var hasTrailing = true
   @ViewBuilder var trailing: () -> Trailing
 
   var body: some View {
@@ -27,20 +29,35 @@ struct TakePlaybackRow<Trailing: View>: View {
         trailing()
       }
     #else
-      // A phone is too narrow for one row, so the waveform gets the full width.
-      VStack(spacing: 10) {
-        timeline
-        HStack(spacing: 10) {
-          previousWordButton
-          playButton
-          nextWordButton
-          Spacer(minLength: 8)
-          trailing()
-        }
-      }
-      .dynamicTypeSize(...DynamicTypeSize.xLarge)
+      phoneLayout.dynamicTypeSize(...DynamicTypeSize.xLarge)
     #endif
   }
+
+  #if os(iOS)
+    /// A phone fits one button beside the waveform. More buttons go below it.
+    @ViewBuilder
+    private var phoneLayout: some View {
+      if !hasTrailing, onPreviousWord == nil, onNextWord == nil {
+        HStack(alignment: .top, spacing: 14) {
+          playButton
+          timeline
+        }
+      } else {
+        VStack(spacing: 10) {
+          timeline
+          HStack(spacing: 10) {
+            previousWordButton
+            playButton
+            nextWordButton
+            if hasTrailing {
+              Spacer(minLength: 8)
+              trailing()
+            }
+          }
+        }
+      }
+    }
+  #endif
 
   @ViewBuilder
   private var previousWordButton: some View {
@@ -163,6 +180,7 @@ extension TakePlaybackRow where Trailing == EmptyView {
     self.onPlay = onPlay
     self.onSeek = onSeek
     self.onScrub = onScrub
+    self.hasTrailing = false
     self.trailing = { EmptyView() }
   }
 }

@@ -50,14 +50,21 @@ extension TakeView {
           model.seek(to: word.start)
         }
       } else {
-        ContentUnavailableView(
-          "No transcript",
-          systemImage: "text.badge.xmark",
-          description: Text(
-            model.transcriptionNotice
-              ?? "Audio and analysis are saved. Choose Re-transcribe to try again.")
-        )
-        .frame(maxWidth: .infinity, minHeight: 200)
+        let reason =
+          model.transcriptionNotice
+          ?? "Audio and analysis are saved. Choose Re-transcribe to try again."
+        #if os(macOS)
+          ContentUnavailableView(
+            "No transcript", systemImage: "text.badge.xmark", description: Text(reason)
+          )
+          .frame(maxWidth: .infinity, minHeight: 200)
+        #else
+          // Short, so the charts stay on the first screen.
+          VStack(alignment: .leading, spacing: 4) {
+            Text("No transcript").font(.headline)
+            Text(reason).font(.subheadline).foregroundStyle(Studio.secondary)
+          }
+        #endif
       }
     }
     .padding(18)
@@ -98,7 +105,8 @@ extension TakeView {
         onScrub: { time in
           selectedWordIndex = nil
           model.seek(to: time)
-        }
+        },
+        hasTrailing: !embedded
       ) {
         #if os(iOS)
           if !embedded { RecordTakeButton() }

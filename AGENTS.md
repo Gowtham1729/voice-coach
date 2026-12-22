@@ -89,6 +89,7 @@ Synthetic tests do not prove microphone, headphone, system-audio, or route behav
 - The tabs are Library, New and Profile. Screens push and have a Back button. Do not add sheets for the app's own steps.
 - The bundle id is `com.gowtham1729.ichido`. The library has the same format and folder name as on the Mac, inside the app's own container, and is kept out of iCloud backups. Libraries do not sync.
 - Not on iPhone: Mac audio capture, the menu bar, Parakeet, Sounds, and Words chat.
+- Run in Xcode uses the Release configuration, because audio analysis is about 60 times slower in Debug.
 - The simulator has no Apple transcription. Suggested phrases, transcripts and word timing need a real iPhone.
 
 ## Report contracts

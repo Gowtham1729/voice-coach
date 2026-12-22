@@ -89,6 +89,7 @@ struct PracticeAudioSelector: View {
         Text("\(vcNumber(range.duration, 1))s selected")
       }
       .font(.caption.monospacedDigit()).foregroundStyle(Studio.secondary)
+      .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
     .padding(16)
     .desktopPanel()

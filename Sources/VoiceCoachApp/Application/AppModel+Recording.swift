@@ -220,13 +220,16 @@ extension AppModel {
           append(take, toSessionID: captureSessionID, localeIdentifier: locale?.identifier)
         }
         transcriptionNotice = notice
-        if transcription == nil, let notice,
-          sessions.contains(where: { session in session.takes.contains { $0.id == takeID } })
-        {
-          presentError(
-            title: "Transcription failed",
-            message: "Your audio was saved. \(notice)")
-        }
+        #if os(macOS)
+          // The iPhone app shows the notice on the page, so a take never ends in an alert.
+          if transcription == nil, let notice,
+            sessions.contains(where: { session in session.takes.contains { $0.id == takeID } })
+          {
+            presentError(
+              title: "Transcription failed",
+              message: "Your audio was saved. \(notice)")
+          }
+        #endif
         maybeScheduleSmartTitleAfterStandaloneSave(
           captureIsNewSession: captureIsNewSession,
           captureImportURL: captureImportURL,
