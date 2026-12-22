@@ -29,8 +29,8 @@ struct StudioCard: ViewModifier {
 
     content
       .background {
-        if snapshot || reduceTransparency {
-          shape.fill(Studio.surface.opacity(emphasized ? 1.0 : 0.82))
+        if snapshot || reduceTransparency || Studio.solidPanels {
+          shape.fill(Studio.surface.opacity(emphasized || Studio.solidPanels ? 1.0 : 0.82))
         } else {
           shape.fill(.regularMaterial)
             .overlay { shape.fill(Studio.surface.opacity(emphasized ? 0.30 : 0.16)) }
@@ -63,7 +63,7 @@ private struct DesktopPanel: ViewModifier {
     let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
     content
       .background {
-        if snapshot || reduceTransparency {
+        if snapshot || reduceTransparency || Studio.solidPanels {
           shape.fill(Studio.surface)
         } else {
           shape.fill(.regularMaterial)

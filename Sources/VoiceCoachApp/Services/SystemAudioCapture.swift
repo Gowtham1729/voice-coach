@@ -3,16 +3,6 @@ import CoreAudio
 import Foundation
 import OSLog
 
-protocol SystemAudioCapturing: AnyObject {
-  var onCaptureInterrupted: (() -> Void)? { get set }
-  var heardAudio: Bool { get }
-
-  func peakLevel() -> Float
-  @MainActor
-  func requestStart(url: URL, completion: @escaping @MainActor @Sendable (Result<Void, Error>) -> Void)
-  func stop()
-}
-
 /// Captures Mac system output (not the microphone) via a Core Audio process tap.
 ///
 /// Permission prompts on `AudioDeviceStart` when `NSAudioCaptureUsageDescription` is set.
@@ -386,22 +376,5 @@ private final class CaptureState: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     return body(self)
-  }
-}
-
-enum SystemAudioCaptureError: LocalizedError {
-  case alreadyCapturing
-  case setupFailed
-  case permissionOrSilent
-
-  var errorDescription: String? {
-    switch self {
-    case .alreadyCapturing:
-      "Capture is already running."
-    case .setupFailed:
-      "Allow Ichido in System Settings → Privacy & Security → Screen & System Audio Recording."
-    case .permissionOrSilent:
-      "No Mac audio was captured. Play a clip while capturing. If audio was playing, check Ichido’s access in System Settings → Privacy & Security → Screen & System Audio Recording."
-    }
   }
 }

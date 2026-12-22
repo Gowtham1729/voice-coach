@@ -3,6 +3,12 @@ import VoiceCoachCore
 import VoiceCoachSession
 
 extension TakeView {
+  #if os(macOS)
+    static let chartHeight: CGFloat = 380
+  #else
+    static let chartHeight: CGFloat = 280
+  #endif
+
   func transcriptCard(_ take: PracticeSession) -> some View {
     let highlightedWordIndex = highlightedWordIndex(in: take)
     return VStack(alignment: .leading, spacing: 14) {
@@ -15,6 +21,10 @@ extension TakeView {
           }
           .disabled(!model.canRetranscribe)
           .help("Uses the speech language and engine selected in Settings → Transcription.")
+          #if os(iOS)
+            .labelStyle(.iconOnly)
+            .frame(minWidth: 44, minHeight: 44)
+          #endif
         }
         if let transcription = take.transcription {
           if let count = TakeScreenCopy.wordCountLabel(
@@ -89,8 +99,12 @@ extension TakeView {
           selectedWordIndex = nil
           model.seek(to: time)
         }
-      )
-      .padding(.horizontal, 20)
+      ) {
+        #if os(iOS)
+          if !embedded { RecordTakeButton() }
+        #endif
+      }
+      .padding(.horizontal, Studio.pagePadding)
       .padding(.vertical, 12)
       .frame(maxWidth: 1050)
       .frame(maxWidth: .infinity)
@@ -126,12 +140,12 @@ extension TakeView {
           .id(selectedPlot)
           .transition(.opacity)
       }
-      .frame(height: 380)
+      .frame(height: Self.chartHeight)
       .clipped()
       .animation(quickMotion, value: selectedPlot)
     }
     .padding(18)
-    .frame(maxWidth: .infinity, minHeight: 460, alignment: .topLeading)
+    .frame(maxWidth: .infinity, minHeight: Self.chartHeight + 80, alignment: .topLeading)
     .studioCard()
   }
 
@@ -144,7 +158,9 @@ extension TakeView {
     .pickerStyle(.segmented)
     .labelsHidden()
     .tint(.primary)
-    .frame(maxWidth: 280)
+    #if os(macOS)
+      .frame(maxWidth: 280)
+    #endif
   }
 
   func copyGraphButton(_ take: PracticeSession) -> some View {

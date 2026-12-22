@@ -1,0 +1,303 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		85EAE00A0000000000000001 /* VoiceCoachCore in Frameworks */ = {isa = PBXBuildFile; productRef = 85EAE00A0000000000000003 /* VoiceCoachCore */; };
+		85EAE00A0000000000000002 /* VoiceCoachSession in Frameworks */ = {isa = PBXBuildFile; productRef = 85EAE00A0000000000000004 /* VoiceCoachSession */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		85EAE0040000000000000005 /* Ichido.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ichido.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		85EAE00A0000000000000006 /* Mac-only files */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				App/AppUpdater.swift,
+				App/IchidoMainWindow.swift,
+				App/IchidoMenuBarIcon.swift,
+				App/SystemAppearance.swift,
+				App/VoiceCoachApplication.swift,
+				App/VoiceCoachApplicationDelegate.swift,
+				App/VoiceCoachCommands.swift,
+				DesignSystem/InspectorShell.swift,
+				Features/Home/HomeView.swift,
+				Features/Mimic/CreateSessionView.swift,
+				Features/Mimic/MimicInspector.swift,
+				Features/Mimic/MimicReferencePicker.swift,
+				Features/Mimic/MimicWorkspace.swift,
+				Features/Practices/PracticeListView.swift,
+				Features/QuickPractice/QuickPracticeMenu.swift,
+				Features/SessionChat/SessionChatInspector.swift,
+				Features/SessionChat/SessionChatTranslationSheet.swift,
+				Features/Settings/SettingsView.swift,
+				Features/Settings/SoundComparisonSettings.swift,
+				Features/Take/TakeInspector.swift,
+				Navigation/ContentView.swift,
+				Navigation/SourceListSidebar.swift,
+				PreviewSupport/InteractiveFixture.swift,
+				PreviewSupport/LiveCaptureSmoke.swift,
+				PreviewSupport/RenderPreviews.swift,
+				Services/SystemAudioCapture.swift,
+			);
+			target = 85EAE0040000000000000006 /* Ichido */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		85EAE0040000000000000003 /* Ichido */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Ichido; sourceTree = "<group>"; };
+		85EAE00A0000000000000005 /* Shared with the Mac app */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (85EAE00A0000000000000006 /* Mac-only files */, ); name = "Shared with the Mac app"; path = ../Sources/VoiceCoachApp; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		85EAE0040000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				85EAE00A0000000000000001 /* VoiceCoachCore in Frameworks */,
+				85EAE00A0000000000000002 /* VoiceCoachSession in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		85EAE0040000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				85EAE0040000000000000003 /* Ichido */,
+				85EAE00A0000000000000005 /* Shared with the Mac app */,
+				85EAE0040000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		85EAE0040000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				85EAE0040000000000000005 /* Ichido.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		85EAE0040000000000000006 /* Ichido */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 85EAE004000000000000000B /* Build configurations for Ichido target */;
+			buildPhases = (
+				85EAE0040000000000000007 /* Sources */,
+				85EAE0040000000000000008 /* Frameworks */,
+				85EAE0040000000000000009 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				85EAE0040000000000000003 /* Ichido */,
+				85EAE00A0000000000000005 /* Shared with the Mac app */,
+			);
+			name = Ichido;
+			packageProductDependencies = (
+				85EAE00A0000000000000003 /* VoiceCoachCore */,
+				85EAE00A0000000000000004 /* VoiceCoachSession */,
+			);
+			productName = Ichido;
+			productReference = 85EAE0040000000000000005 /* Ichido.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		85EAE0040000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					85EAE0040000000000000006 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+				};
+			};
+			buildConfigurationList = 85EAE004000000000000000A /* Build configurations for Ichido project */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 85EAE0040000000000000002;
+			packageReferences = (
+				85EAE00A0000000000000007 /* voice-coach package */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 85EAE0040000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				85EAE0040000000000000006 /* Ichido */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		85EAE0040000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		85EAE0040000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		85EAE004000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		85EAE004000000000000000D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		85EAE004000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 88HMB5SB4X;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record your voice for a take. Your recordings stay on this iPhone.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gowtham1729.ichido;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		85EAE004000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 88HMB5SB4X;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record your voice for a take. Your recordings stay on this iPhone.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gowtham1729.ichido;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		85EAE004000000000000000A /* Build configurations for Ichido project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				85EAE004000000000000000C /* Debug */,
+				85EAE004000000000000000D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		85EAE004000000000000000B /* Build configurations for Ichido target */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				85EAE004000000000000000E /* Debug */,
+				85EAE004000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		85EAE00A0000000000000007 /* voice-coach package */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		85EAE00A0000000000000003 /* VoiceCoachCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VoiceCoachCore;
+		};
+		85EAE00A0000000000000004 /* VoiceCoachSession */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VoiceCoachSession;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 85EAE0040000000000000001 /* Project object */;
+}

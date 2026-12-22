@@ -30,6 +30,7 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
   private var player: AVAudioPlayer?
   var onPlaybackFinished: (() -> Void)?
   var onRecordingInterrupted: (() -> Void)?
+  var onPlaybackInterrupted: (() -> Void)?
 
   var currentTime: TimeInterval {
     get { player?.currentTime ?? 0 }
@@ -39,7 +40,64 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
     didSet { player?.volume = playbackVolume }
   }
 
+  #if os(iOS)
+    override init() {
+      super.init()
+      let center = NotificationCenter.default
+      center.addObserver(
+        self, selector: #selector(audioInterrupted), name: AVAudioSession.interruptionNotification,
+        object: nil)
+      center.addObserver(
+        self, selector: #selector(audioRouteChanged), name: AVAudioSession.routeChangeNotification,
+        object: nil)
+    }
+
+    /// A phone call or Siri takes the audio away: keep what was recorded and stop playback.
+    @objc private nonisolated func audioInterrupted(_ notification: Notification) {
+      guard
+        notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+          == AVAudioSession.InterruptionType.began.rawValue
+      else { return }
+      Task { @MainActor [weak self] in self?.stopForSystem() }
+    }
+
+    /// Unplugged headphones must not send a private recording to the speaker.
+    @objc private nonisolated func audioRouteChanged(_ notification: Notification) {
+      guard
+        notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+          == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+      else { return }
+      Task { @MainActor [weak self] in self?.stopForSystem() }
+    }
+
+    private func stopForSystem() {
+      if let recorder {
+        recorder.stop()
+        self.recorder = nil
+        onRecordingInterrupted?()
+      } else if player != nil {
+        onPlaybackInterrupted?()
+      }
+    }
+
+    /// Recording uses the iPhone's own microphone, so AirPods keep full-quality playback.
+    /// Speak Along starts the reference after the microphone, so playback must not switch back.
+    private func activateSession(recording: Bool) throws {
+      let session = AVAudioSession.sharedInstance()
+      if recording {
+        try session.setCategory(
+          .playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+      } else if recorder == nil {
+        try session.setCategory(.playback, mode: .spokenAudio)
+      }
+      try session.setActive(true)
+    }
+  #endif
+
   func start(url: URL) throws {
+    #if os(iOS)
+      try activateSession(recording: true)
+    #endif
     let settings: [String: Any] = [
       AVFormatIDKey: Int(kAudioFormatLinearPCM),
       AVSampleRateKey: 48_000.0,
@@ -70,6 +128,9 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
   }
 
   func play(url: URL, from time: TimeInterval = 0) throws {
+    #if os(iOS)
+      try activateSession(recording: false)
+    #endif
     if player == nil || player?.url != url {
       player = try AVAudioPlayer(contentsOf: url)
       player?.delegate = self
@@ -143,10 +204,19 @@ enum RecorderError: LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .couldNotStart: "Check that a microphone is connected, then try again."
+    case .couldNotStart:
+      #if os(iOS)
+        "The microphone may be in use, for example by a call. Try again."
+      #else
+        "Check that a microphone is connected, then try again."
+      #endif
     case .couldNotPlay: "Try playing again, or record a new take."
     case .microphoneDenied:
-      "Turn on Ichido in System Settings → Privacy & Security → Microphone."
+      #if os(iOS)
+        "Turn on Microphone for Ichido in Settings → Apps → Ichido."
+      #else
+        "Turn on Ichido in System Settings → Privacy & Security → Microphone."
+      #endif
     }
   }
 }

@@ -26,9 +26,14 @@ struct AppDependencies {
   var soundComparison: any SoundComparing = NoSoundComparison()
 
   static func live(storageRoot: URL? = nil) throws -> AppDependencies {
-    AppDependencies(
+    #if os(macOS)
+      let systemAudioCapture = SystemAudioCapture()
+    #else
+      let systemAudioCapture = NoSystemAudioCapture()
+    #endif
+    return AppDependencies(
       recorder: AudioRecorder(),
-      systemAudioCapture: SystemAudioCapture(),
+      systemAudioCapture: systemAudioCapture,
       sessionStore: try SessionStore(rootURL: storageRoot),
       sessionChatResponder: LocalSessionChatResponder(),
       soundComparison: LocalSoundComparisonService()

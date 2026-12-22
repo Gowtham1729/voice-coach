@@ -53,7 +53,8 @@ extension AppModel {
   }
 
   /// Immediate capture from Home. Does not create a library item until a valid recording is saved.
-  func startHomeRecording() {
+  /// With `line`, the new practice keeps that sentence as its prompt and title.
+  func startHomeRecording(line: String? = nil) {
     if isRecording {
       stopRecording()
       return
@@ -68,6 +69,7 @@ extension AppModel {
     selectedTakeID = nil
     destination = .home
     prepareStandaloneCapture()
+    pendingPrompt = line
     requestPermissionAndRecord()
   }
 
@@ -168,7 +170,7 @@ extension AppModel {
     if pendingMimicSessionID == id {
       presentError(
         title: "Can’t Delete",
-        message: "This practice has an unsaved take. Try again, or show the file.")
+        message: "This practice has an unsaved take. Save it first.")
       return
     }
     stopPlayback()

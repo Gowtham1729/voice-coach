@@ -40,7 +40,7 @@ public struct AppleSpeechTranscriber: Sendable {
   {
     #if canImport(Speech)
       guard SpeechTranscriber.isAvailable else {
-        return .unavailable("Speech transcription isn’t available on this Mac.")
+        return .unavailable("Speech transcription isn’t available on this \(HostDevice.name).")
       }
       guard let locale = await resolveLocale(for: preferredLocale) else {
         return .unavailable(
@@ -80,7 +80,7 @@ public struct AppleSpeechTranscriber: Sendable {
     #if canImport(Speech)
       guard SpeechTranscriber.isAvailable else {
         throw TranscriptionError.systemUnavailable(
-          "Speech transcription isn’t available on this Mac.")
+          "Speech transcription isn’t available on this \(HostDevice.name).")
       }
       guard let locale = await resolveLocale(for: preferredLocale) else {
         throw TranscriptionError.systemLocaleUnsupported(preferredLocale.identifier)
@@ -96,7 +96,7 @@ public struct AppleSpeechTranscriber: Sendable {
     #if canImport(Speech) && canImport(AVFoundation)
       guard SpeechTranscriber.isAvailable else {
         throw TranscriptionError.systemUnavailable(
-          "Speech transcription isn’t available on this Mac.")
+          "Speech transcription isn’t available on this \(HostDevice.name).")
       }
       guard let resolvedLocale = await Self.resolveLocale(for: locale) else {
         throw TranscriptionError.systemLocaleUnsupported(locale.identifier)

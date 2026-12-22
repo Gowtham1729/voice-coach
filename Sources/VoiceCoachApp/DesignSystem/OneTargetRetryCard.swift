@@ -30,11 +30,13 @@ struct OneTargetRetryCard: View {
         guard let reference = session.mimicReference?.take else {
           return OneTargetRetryStrings.noReferenceAlignment
         }
-        return CoachingPlanner.supportsEnglishWordCues(
-          reference: reference, attempt: take,
-          localeIdentifier: session.transcriptionLocaleIdentifier)
-          ? OneTargetRetryStrings.noReferenceAlignment
-          : OneTargetRetryStrings.noNonEnglishWordCue
+        guard
+          CoachingPlanner.supportsEnglishWordCues(
+            reference: reference, attempt: take,
+            localeIdentifier: session.transcriptionLocaleIdentifier)
+        else { return OneTargetRetryStrings.noNonEnglishWordCue }
+        return MimicComparison.compare(reference: reference, attempt: take).correspondenceReliable
+          ? OneTargetRetryStrings.noClearDifference : OneTargetRetryStrings.noReferenceAlignment
       }
       switch focus.kind {
       case .pitch: return OneTargetRetryStrings.pitchCue(word: focus.word)

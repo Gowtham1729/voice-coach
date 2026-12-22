@@ -63,7 +63,7 @@ public enum TakeSource: String, Codable, Sendable, Equatable {
     case .recorded: "Recorded"
     case .importedAudio: "Imported"
     case .importedVideo: "Imported video"
-    case .systemAudio: "Mac audio"
+    case .systemAudio: "\(HostDevice.name) audio"
     }
   }
 

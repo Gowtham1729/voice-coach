@@ -21,10 +21,7 @@ struct SpeechLanguagePicker: View {
         set: { model.setTranscriptionLanguage($0) }
       )
     ) {
-      Text(
-        "Mac language (\(TranscriptionLanguagePreference.displayName(for: Locale.current.identifier)))"
-      )
-      .tag("")
+      Text(deviceLanguageTitle).tag("")
       if !model.transcriptionLocaleIdentifier.isEmpty,
         !model.supportedSpeechLocales.contains(model.transcriptionLocaleIdentifier)
       {
@@ -40,5 +37,29 @@ struct SpeechLanguagePicker: View {
         || model.systemTranscriptionStatus.isBusy || model.isCheckingSpeechLanguages
     )
     .help("Choose the language spoken in new recordings and practice references.")
+  }
+
+  private var deviceLanguageTitle: String {
+    #if os(macOS)
+      "Mac language (\(TranscriptionLanguagePreference.displayName(for: Locale.current.identifier)))"
+    #else
+      // The full name does not fit in one iPhone row.
+      "Same as iPhone"
+    #endif
+  }
+}
+
+extension SystemTranscriptionStatus {
+  var settingsFooter: String {
+    switch self {
+    case .ready(let locale):
+      "\(TranscriptionLanguagePreference.displayName(for: locale)) · on-device"
+    case .needsDownload(let locale):
+      "Download \(TranscriptionLanguagePreference.displayName(for: locale)) for transcripts. You can still record and review audio without it."
+    case .downloading(let locale):
+      "Downloading \(TranscriptionLanguagePreference.displayName(for: locale))…"
+    case .unavailable(let message):
+      message
+    }
   }
 }

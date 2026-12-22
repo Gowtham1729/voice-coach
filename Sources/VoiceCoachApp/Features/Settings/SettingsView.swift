@@ -385,21 +385,6 @@ extension View {
   }
 }
 
-extension SystemTranscriptionStatus {
-  fileprivate var settingsFooter: String {
-    switch self {
-    case .ready(let locale):
-      "\(TranscriptionLanguagePreference.displayName(for: locale)) · on-device"
-    case .needsDownload(let locale):
-      "Download \(TranscriptionLanguagePreference.displayName(for: locale)) for transcripts. You can still record and review audio without it."
-    case .downloading(let locale):
-      "Downloading \(TranscriptionLanguagePreference.displayName(for: locale))…"
-    case .unavailable(let message):
-      message
-    }
-  }
-}
-
 extension TranscriptionSetupStatus {
   fileprivate var settingsFooter: String {
     switch self {

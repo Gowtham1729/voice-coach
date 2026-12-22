@@ -1,5 +1,4 @@
 import AVFoundation
-import AppKit
 import Foundation
 import OSLog
 import VoiceCoachCore
@@ -11,14 +10,21 @@ extension AppModel {
       !isRequestingPermission, !hasMenuBarReference || destination == .mimicStart,
       requireWritableLibrary()
     else { return }
-    let panel = NSOpenPanel()
-    panel.title = "Choose a practice reference"
-    panel.message = "Import audio and choose phrases to practice."
-    panel.prompt = "Use Clip"
-    panel.allowedContentTypes = AudioImportService.allowedContentTypes
-    panel.allowsMultipleSelection = false
-    guard panel.runModal() == .OK, let sourceURL = panel.url else { return }
+    #if os(macOS)
+      guard
+        let sourceURL = Platform.chooseMedia(
+          title: "Choose a practice reference",
+          message: "Import audio and choose phrases to practice.", prompt: "Use Clip")
+      else { return }
+      prepareMimicReference(from: sourceURL)
+    #endif
+  }
 
+  /// Copies the clip, then looks for phrases in it. Shared by the Mac panel and the iPhone pickers.
+  func prepareMimicReference(from sourceURL: URL) {
+    guard !mimicIsPreparing, !isRecording, !isAnalyzing, !isRequestingPermission,
+      requireWritableLibrary()
+    else { return }
     cancelMimicPreparation()
     let id = UUID()
     mimicPreparationID = id
@@ -246,7 +252,7 @@ extension AppModel {
 
   func revealPendingMimicAudio() {
     let url = pendingMimicTake?.audioURL ?? pendingMimicAudio?.url
-    if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    if let url { Platform.reveal(url) }
   }
 
   func stepMimicTake(by delta: Int) {

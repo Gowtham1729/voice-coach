@@ -1,12 +1,10 @@
-import AppKit
 import SwiftUI
 import VoiceCoachCore
 
 extension TakeView {
   func copyTranscript(_ text: String) {
     guard !text.isEmpty else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+    Platform.copy(text)
     isTranscriptCopied = true
     model.toastMessage = "Transcript copied"
   }
@@ -16,15 +14,8 @@ extension TakeView {
     let renderer = ImageRenderer(content: analysisClipboardSnapshot(take))
     renderer.scale = 2
 
-    guard let image = renderer.nsImage else { return }
-    let pasteboard = NSPasteboard.general
-    pasteboard.clearContents()
-    pasteboard.writeObjects([image])
-    if let cgImage = renderer.cgImage,
-      let data = NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:])
-    {
-      pasteboard.setData(data, forType: .png)
-    }
+    guard let image = renderer.cgImage else { return }
+    Platform.copy(image)
     isGraphCopied = true
     model.toastMessage = "\(selectedPlot.rawValue) graph copied"
   }

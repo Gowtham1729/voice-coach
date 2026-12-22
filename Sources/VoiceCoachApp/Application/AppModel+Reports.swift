@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import VoiceCoachCore
 import VoiceCoachSession
@@ -61,8 +60,7 @@ extension AppModel {
 
   private func copyToPasteboard(_ value: String, message: String) {
     guard !value.isEmpty else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(value, forType: .string)
+    Platform.copy(value)
     toastMessage = message
   }
 }

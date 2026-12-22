@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import VoiceCoachCore
 import VoiceCoachSession
@@ -120,7 +119,7 @@ extension AppModel {
     let root = LocalSoundComparisonService.defaultRoot
     let target = FileManager.default.fileExists(atPath: root.path)
       ? root : root.deletingLastPathComponent()
-    NSWorkspace.shared.activateFileViewerSelecting([target])
+    Platform.reveal(target)
   }
 
   func setActiveSoundEngine(_ id: String) {

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import VoiceCoachCore
 
@@ -138,13 +137,13 @@ extension AppModel {
     if let managed = try? TranscriptionSetupService.managedRuntimePrefixURL(),
       FileManager.default.fileExists(atPath: managed.path)
     {
-      NSWorkspace.shared.activateFileViewerSelecting([managed])
+      Platform.reveal(managed)
       return
     }
     if case .ready(let path, _) = transcriptionSetupStatus {
-      NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+      Platform.reveal(URL(fileURLWithPath: path))
       return
     }
-    NSWorkspace.shared.activateFileViewerSelecting([storageLocation])
+    Platform.reveal(storageLocation)
   }
 }

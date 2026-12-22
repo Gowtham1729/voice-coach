@@ -1,5 +1,4 @@
 import AVFoundation
-import AppKit
 import Foundation
 import VoiceCoachCore
 import VoiceCoachSession

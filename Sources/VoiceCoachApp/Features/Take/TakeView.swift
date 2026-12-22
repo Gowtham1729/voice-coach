@@ -37,23 +37,34 @@ struct TakeView: View {
     VStack(spacing: 0) {
       StudioScroll {
         VStack(alignment: .leading, spacing: 14) {
-          takeBar(session, take: take)
+          #if os(macOS)
+            takeBar(session, take: take)
+          #endif
           if !embedded, session.takeCount > 1 {
             TakeStrip(session: session)
           }
+          #if os(iOS)
+            if !embedded, !session.prompt.isEmpty { PromptCard(text: session.prompt) }
+          #endif
           transcriptCard(take)
           // Review already shows the coaching card for a practice with a reference.
           if !embedded {
             OneTargetRetryCard(session: session, take: take)
           }
           analysisCard(take)
+          #if os(iOS)
+            // The Mac shows these in the inspector beside the take.
+            TakeInsightsView(
+              takeID: take.id, metrics: take.result.metrics,
+              plan: model.coachingPlan(for: take, in: session))
+          #endif
         }
         .id(take.id)
         .transition(.opacity.combined(with: .scale(scale: 0.992, anchor: .top)))
         .animation(quickMotion, value: model.selectedTakeID)
         .frame(maxWidth: 1050, alignment: .topLeading)
-        .padding(.horizontal, 20)
-        .padding(.top, embedded ? 8 : 28)
+        .padding(.horizontal, Studio.pagePadding)
+        .padding(.top, embedded || Studio.solidPanels ? 8 : 28)
         .padding(.bottom, 18)
         .frame(maxWidth: .infinity, alignment: .top)
       }
@@ -66,10 +77,19 @@ struct TakeView: View {
         if playing { selectedWordIndex = nil }
       }
 
-      stickyTransport(take)
+      #if os(iOS)
+        if !embedded, model.isRecording || model.isAnalyzing {
+          RecordingBar()
+        } else {
+          stickyTransport(take)
+        }
+      #else
+        stickyTransport(take)
+      #endif
     }
   }
 
+  #if os(macOS)
   func takeBar(_ session: CoachingSession, take: PracticeSession) -> some View {
     HStack(spacing: 12) {
       Label(take.takeSource.title, systemImage: take.takeSource.icon)
@@ -115,5 +135,5 @@ struct TakeView: View {
       }
     }
     .frame(minHeight: 32)
-  }
+  }  #endif
 }

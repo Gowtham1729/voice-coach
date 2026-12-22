@@ -1,14 +1,14 @@
 import Foundation
 
 /// Which practices the list shows. Archived practices only appear under `.archived`.
-package enum PracticeListFilter: String, CaseIterable, Identifiable, Sendable {
+public enum PracticeListFilter: String, CaseIterable, Identifiable, Sendable {
   case all
   case withReference
   case archived
 
-  package var id: Self { self }
+  public var id: Self { self }
 
-  package var title: String {
+  public var title: String {
     switch self {
     case .all: "All practices"
     case .withReference: "With reference"
@@ -16,7 +16,7 @@ package enum PracticeListFilter: String, CaseIterable, Identifiable, Sendable {
     }
   }
 
-  package var symbol: String {
+  public var symbol: String {
     switch self {
     case .all: "tray.full"
     case .withReference: "waveform.path"
@@ -24,7 +24,7 @@ package enum PracticeListFilter: String, CaseIterable, Identifiable, Sendable {
     }
   }
 
-  package func includes(_ session: CoachingSession) -> Bool {
+  public func includes(_ session: CoachingSession) -> Bool {
     if session.isEmptyLegacy { return false }
     switch self {
     case .all: return !session.archived
@@ -35,14 +35,14 @@ package enum PracticeListFilter: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Date buckets for the practice list, by last activity.
-package enum PracticeListGroup: Int, CaseIterable, Identifiable, Sendable {
+public enum PracticeListGroup: Int, CaseIterable, Identifiable, Sendable {
   case today
   case thisWeek
   case earlier
 
-  package var id: Self { self }
+  public var id: Self { self }
 
-  package var title: String {
+  public var title: String {
     switch self {
     case .today: "Today"
     case .thisWeek: "Previous 7 days"
@@ -50,7 +50,7 @@ package enum PracticeListGroup: Int, CaseIterable, Identifiable, Sendable {
     }
   }
 
-  package static func group(
+  public static func group(
     for date: Date, now: Date = Date(), calendar: Calendar = .current
   ) -> PracticeListGroup {
     if calendar.isDate(date, inSameDayAs: now) { return .today }
@@ -63,8 +63,8 @@ package enum PracticeListGroup: Int, CaseIterable, Identifiable, Sendable {
 }
 
 /// One practice per row: the list never shows loose takes.
-package enum PracticeCatalog {
-  package static func practices(
+public enum PracticeCatalog {
+  public static func practices(
     from sessions: [CoachingSession], filter: PracticeListFilter, query: String = ""
   ) -> [CoachingSession] {
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -74,7 +74,7 @@ package enum PracticeCatalog {
       .sorted { $0.updatedAt > $1.updatedAt }
   }
 
-  package static func grouped(
+  public static func grouped(
     _ sessions: [CoachingSession], now: Date = Date(), calendar: Calendar = .current
   ) -> [(group: PracticeListGroup, sessions: [CoachingSession])] {
     let buckets = Dictionary(grouping: sessions) {
@@ -88,19 +88,19 @@ package enum PracticeCatalog {
 
   /// The one name a practice goes by everywhere. The reference's file name only
   /// fills in when an older practice has no name of its own.
-  package static func title(of session: CoachingSession) -> String {
+  public static func title(of session: CoachingSession) -> String {
     let name = session.name.trimmingCharacters(in: .whitespacesAndNewlines)
     if !name.isEmpty { return name }
     return session.mimicReference?.sourceName ?? ""
   }
 
   /// "3 takes · With reference" style detail for a row.
-  package static func detail(of session: CoachingSession) -> String {
+  public static func detail(of session: CoachingSession) -> String {
     let takes = session.takeCount == 1 ? "1 take" : "\(session.takeCount) takes"
     return session.isMimic ? "\(takes) · With reference" : takes
   }
 
-  package static func matches(_ session: CoachingSession, query: String) -> Bool {
+  public static func matches(_ session: CoachingSession, query: String) -> Bool {
     guard !query.isEmpty else { return true }
     if title(of: session).localizedCaseInsensitiveContains(query) { return true }
     if session.name.localizedCaseInsensitiveContains(query) { return true }

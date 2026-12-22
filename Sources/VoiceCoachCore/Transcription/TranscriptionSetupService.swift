@@ -248,49 +248,53 @@ public struct TranscriptionSetupService: Sendable {
     arguments: [String],
     mapError: @Sendable @escaping (String) -> TranscriptionSetupError
   ) async throws {
-    try await Task.detached(priority: .userInitiated) {
-      let fileManager = FileManager.default
-      let outputDirectory = fileManager.temporaryDirectory
-        .appendingPathComponent("voice-coach-setup-proc-\(UUID().uuidString)", isDirectory: true)
-      try fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
-      defer { try? fileManager.removeItem(at: outputDirectory) }
+    #if os(iOS)
+      throw mapError("Parakeet is only available on the Mac.")
+    #else
+      try await Task.detached(priority: .userInitiated) {
+        let fileManager = FileManager.default
+        let outputDirectory = fileManager.temporaryDirectory
+          .appendingPathComponent("voice-coach-setup-proc-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: outputDirectory) }
 
-      let stdoutURL = outputDirectory.appendingPathComponent("stdout.txt")
-      let stderrURL = outputDirectory.appendingPathComponent("stderr.txt")
-      fileManager.createFile(atPath: stdoutURL.path, contents: nil)
-      fileManager.createFile(atPath: stderrURL.path, contents: nil)
+        let stdoutURL = outputDirectory.appendingPathComponent("stdout.txt")
+        let stderrURL = outputDirectory.appendingPathComponent("stderr.txt")
+        fileManager.createFile(atPath: stdoutURL.path, contents: nil)
+        fileManager.createFile(atPath: stderrURL.path, contents: nil)
 
-      let stdout = try FileHandle(forWritingTo: stdoutURL)
-      let stderr = try FileHandle(forWritingTo: stderrURL)
-      defer {
-        try? stdout.close()
-        try? stderr.close()
-      }
+        let stdout = try FileHandle(forWritingTo: stdoutURL)
+        let stderr = try FileHandle(forWritingTo: stderrURL)
+        defer {
+          try? stdout.close()
+          try? stderr.close()
+        }
 
-      let process = Process()
-      process.executableURL = executable
-      process.arguments = arguments
-      process.standardOutput = stdout
-      process.standardError = stderr
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.standardOutput = stdout
+        process.standardError = stderr
 
-      do {
-        try process.run()
-      } catch {
-        throw mapError(error.localizedDescription)
-      }
-      process.waitUntilExit()
-      try? stdout.synchronize()
-      try? stderr.synchronize()
+        do {
+          try process.run()
+        } catch {
+          throw mapError(error.localizedDescription)
+        }
+        process.waitUntilExit()
+        try? stdout.synchronize()
+        try? stderr.synchronize()
 
-      guard process.terminationStatus == 0 else {
-        throw mapError(
-          Self.processFailureDetail(
-            stdoutURL: stdoutURL,
-            stderrURL: stderrURL,
-            status: process.terminationStatus
-          ))
-      }
-    }.value
+        guard process.terminationStatus == 0 else {
+          throw mapError(
+            Self.processFailureDetail(
+              stdoutURL: stdoutURL,
+              stderrURL: stderrURL,
+              status: process.terminationStatus
+            ))
+        }
+      }.value
+    #endif
   }
 
   private static func processFailureDetail(stdoutURL: URL, stderrURL: URL, status: Int32) -> String

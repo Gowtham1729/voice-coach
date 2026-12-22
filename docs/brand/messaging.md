@@ -57,6 +57,10 @@ Use this guide for the app, website, README, and release notes. Marketing may ex
 
 The optional Understand step introduces **Words**. **Your private speaking room.** is the shared descriptor. **Speaking practice. At your own pace.** is the current website headline.
 
+### On iPhone
+
+The iPhone app uses the same words. Say **iPhone** where the Mac app says Mac. The tabs are **Library**, **New** and **Profile**. The iPhone app is not released, so do not mention it on the website.
+
 ## Interface writing
 
 - Write for the task at hand. Give the next action before background detail.

@@ -1,4 +1,4 @@
-# PR / main gate: unit tests + VoiceCoachSelfTest + release app bundle.
+# PR / main gate: unit tests + VoiceCoachSelfTest + release app bundle, and an iPhone build.
 # Package.swift is swift-tools-version 6.2 with platforms: [.macOS(.v26)].
 # scripts/test.sh is zsh and prefers /Applications/Xcode.app when present.
 #
@@ -7,8 +7,7 @@
 # It is also the default (/Applications/Xcode.app → 26.6). Xcode 27 is a
 # public preview on a separate `xcode-27` runner image — not used here.
 #
-# Intentionally not in this workflow: render-previews, Peekaboo, extra
-# macOS jobs. Tag-triggered zip upload lives in release.yml, which calls notarize.yml.
+# Intentionally not in this workflow: render-previews, Peekaboo. Tag-triggered zip upload lives in release.yml, which calls notarize.yml.
 name: CI
 
 on:
@@ -48,3 +47,15 @@ jobs:
 
       - name: Check release binary excludes QA hooks
         run: ./scripts/check-release-hooks.sh
+
+  ios:
+    name: ios
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build iPhone app
+        run: ./scripts/build-ios.sh
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
