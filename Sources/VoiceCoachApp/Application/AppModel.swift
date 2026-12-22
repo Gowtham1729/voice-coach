@@ -193,7 +193,9 @@ final class AppModel: ObservableObject {
     systemAudioCapture.onCaptureInterrupted = { [weak self] in
       Task { @MainActor in
         guard let self, self.isCapturingMimicReference else { return }
-        self.toastMessage = "Capture interrupted. Using what was recorded."
+        #if os(macOS)
+          self.toastMessage = "Capture interrupted. Using what was recorded."
+        #endif
         self.finishMimicReferenceCapture()
       }
     }

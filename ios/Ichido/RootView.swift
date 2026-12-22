@@ -28,12 +28,15 @@ struct RootView: View {
         ProfileScreen()
       }
     }
-    .accessibilityHidden(showsNewRecording)
+    .accessibilityHidden(showsNewRecording || model.isCapturingMimicReference)
     .overlay {
       if showsNewRecording { NewRecordingScreen().transition(.opacity) }
+      if model.isCapturingMimicReference { DeviceAudioScreen().transition(.opacity) }
     }
     .overlay(alignment: .top) { ToastView() }
     .animation(StudioMotion.quick(reduceMotion: reduceMotion), value: showsNewRecording)
+    .animation(
+      StudioMotion.quick(reduceMotion: reduceMotion), value: model.isCapturingMimicReference)
     .modifier(ErrorAlert())
     .fullScreenCover(isPresented: Binding(get: { !welcomeSeen }, set: { welcomeSeen = !$0 })) {
       WelcomeScreen { welcomeSeen = true }
@@ -47,6 +50,10 @@ struct RootView: View {
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { finishForBackground() }
     }
+    // Sharing can be stopped from another app, or end by itself at 90 seconds.
+    .onChange(of: model.mimicIsPreparing) { _, preparing in
+      if preparing, scenePhase == .background { keepRunningWhilePreparing() }
+    }
   }
 
   /// iOS stops the microphone when the app leaves the screen, so save what was said.
@@ -57,10 +64,14 @@ struct RootView: View {
       return
     }
     if model.isRecording { model.stopRecording() }
+    keepRunningWhilePreparing()
+  }
+
+  private func keepRunningWhilePreparing() {
     let app = UIApplication.shared
     let task = app.beginBackgroundTask()
     Task {
-      while model.isAnalyzing, app.backgroundTimeRemaining > 2 {
+      while model.isPreparingAudio, app.backgroundTimeRemaining > 2 {
         try? await Task.sleep(for: .milliseconds(200))
       }
       app.endBackgroundTask(task)
