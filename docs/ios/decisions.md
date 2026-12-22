@@ -96,3 +96,4 @@ Add each decision at the bottom: date, decision, and why. Do not edit old entrie
 | 2026-12-22 | Save a take when the app leaves the screen or a call interrupts it. | iOS stops the microphone then, and what was said should not be lost. |
 | 2026-12-22 | Leave out Mac audio capture, the menu bar, Parakeet, Sounds and Words chat on iPhone for now. | iOS has no way to do the first two. The others need their own work or testing on a phone. |
 | 2026-12-22 | Portrait only. | In landscape the player and tabs cover most of a phone screen. |
+| 2026-12-22 | Use the existing Ichido Xcode Cloud product and Ichido Internal TestFlight group for the port. Watch the iPhone project, shared sources and package files on `voice-coach/main`. | Testers keep the same app and get updates when shared code changes. |
