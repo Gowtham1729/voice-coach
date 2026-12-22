@@ -29,7 +29,7 @@ struct AppDependencies {
     #if os(macOS)
       let systemAudioCapture = SystemAudioCapture()
     #else
-      let systemAudioCapture = NoSystemAudioCapture()
+      let systemAudioCapture = DeviceAudio.makeCapture()
     #endif
     return AppDependencies(
       recorder: AudioRecorder(),

@@ -49,14 +49,16 @@ extension AppModel {
         self.mimicReferenceCaptureURL = nil
         self.hasMenuBarReference = false
         self.mimicPreparationID = nil
+        if case SystemAudioCaptureError.cancelled = error { return }
         self.presentCaptureError(
-          title: "Capture failed", error: error, fallback: "Couldn’t capture Mac audio.")
+          title: "Capture failed", error: error,
+          fallback: "Couldn’t capture \(HostDevice.name) audio.")
       }
     }
   }
 
   func finishMimicReferenceCapture() {
-    let elapsedCapture = mimicReferenceCaptureElapsed
+    let elapsedCapture = systemAudioCapture.capturedDuration ?? mimicReferenceCaptureElapsed
     let heardAudio = systemAudioCapture.heardAudio
     let url = mimicReferenceCaptureURL
     let id = mimicPreparationID
@@ -73,6 +75,14 @@ extension AppModel {
       return
     }
 
+    if !heardAudio {
+      failMimicReferenceCapture(
+        url: url,
+        message: SystemAudioCaptureError.permissionOrSilent.errorDescription
+          ?? "Play audio on this \(HostDevice.name), then capture again."
+      )
+      return
+    }
     if elapsedCapture < Self.minimumCaptureDuration {
       failMimicReferenceCapture(
         url: url,
@@ -80,16 +90,12 @@ extension AppModel {
       )
       return
     }
-    if !heardAudio {
-      failMimicReferenceCapture(
-        url: url,
-        message: SystemAudioCaptureError.permissionOrSilent.errorDescription
-          ?? "Play audio on this Mac, then capture again."
-      )
-      return
-    }
 
-    presentMimicDraft(id: id, url: url, sourceName: "Mac Audio", source: .systemAudio)
+    presentMimicDraft(
+      id: id, url: url, sourceName: "\(HostDevice.name) Audio", source: .systemAudio)
+    #if os(iOS)
+      navigate(to: .mimicStart)
+    #endif
   }
 
   private func failMimicReferenceCapture(url: URL, message: String) {
@@ -118,7 +124,9 @@ extension AppModel {
   /// One timer tick: refresh the meters and stop automatically at 90 seconds.
   func tickMimicReferenceCapture() {
     guard isCapturingMimicReference else { return }
-    mimicReferenceCaptureElapsed = Date().timeIntervalSince(mimicReferenceCaptureStartedAt ?? Date())
+    mimicReferenceCaptureElapsed =
+      systemAudioCapture.capturedDuration
+      ?? Date().timeIntervalSince(mimicReferenceCaptureStartedAt ?? Date())
     mimicReferenceCaptureLevel = Double(systemAudioCapture.peakLevel())
     if mimicReferenceCaptureElapsed >= 90 { finishMimicReferenceCapture() }
   }

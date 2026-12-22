@@ -26,6 +26,15 @@ struct NewPracticeScreen: View {
               title: "Choose a video", detail: "Ichido uses only its sound.",
               symbol: "photo.on.rectangle")
           }
+          if DeviceAudio.isAvailable {
+            Button {
+              model.captureMimicReferencePressed()
+            } label: {
+              RowLabel(
+                title: "Record iPhone audio", detail: "A clip you play in another app.",
+                symbol: "speaker.wave.2")
+            }
+          }
           Button(action: openSample) {
             RowLabel(
               title: "Try the sample", detail: "One short English sentence.", symbol: "sparkles")

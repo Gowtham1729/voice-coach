@@ -88,7 +88,8 @@ Synthetic tests do not prove microphone, headphone, system-audio, or route behav
 - Platform names and calls that differ (`NSWorkspace`, pasteboard, "Mac" or "iPhone" in a sentence) go through `Support/Platform.swift` and `HostDevice`.
 - The tabs are Library, New and Profile. Screens push and have a Back button. Do not add sheets for the app's own steps.
 - The bundle id is `com.gowtham1729.ichido`. The library has the same format and folder name as on the Mac, inside the app's own container, and is kept out of iCloud backups. Libraries do not sync.
-- Not on iPhone: Mac audio capture, the menu bar, Parakeet, Sounds, and Words chat.
+- Not on iPhone: the menu bar, Parakeet, Sounds, and Words chat.
+- **Record iPhone audio** (`Services/DeviceAudioCapture.swift`) uses ScreenCaptureKit. It needs iOS 27, a real iPhone and an Xcode with the iOS 27 SDK; elsewhere the row is hidden. Only the stream's audio output is attached, never the screen or the microphone. `ios/Info.plist` holds the `screen-capture` background mode it needs.
 - Run in Xcode uses the Release configuration, because audio analysis is about 60 times slower in Debug.
 - The simulator has no Apple transcription. Suggested phrases, transcripts and word timing need a real iPhone.
 
