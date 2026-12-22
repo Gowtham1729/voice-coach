@@ -1,7 +1,7 @@
 import Foundation
 import VoiceCoachCore
 
-package protocol SessionStoring: AnyObject {
+public protocol SessionStoring: AnyObject {
   var rootURL: URL { get }
   /// Takes (or whole sessions) the last `load()` could not read and left on disk untouched.
   var lastLoadSkippedTakeCount: Int { get }
@@ -19,42 +19,42 @@ package protocol SessionStoring: AnyObject {
 }
 
 /// On-disk library index. Heavy analysis lives in per-take `*.analysis.json` files.
-package struct ThinLibraryDocument: Codable {
-  package let schemaVersion: Int
-  package let sessions: [StoredSession]
+public struct ThinLibraryDocument: Codable {
+  public let schemaVersion: Int
+  public let sessions: [StoredSession]
 
-  package init(schemaVersion: Int, sessions: [StoredSession]) {
+  public init(schemaVersion: Int, sessions: [StoredSession]) {
     self.schemaVersion = schemaVersion
     self.sessions = sessions
   }
 }
 
-package struct FatLibraryDocument: Codable {
-  package let schemaVersion: Int
-  package let sessions: [CoachingSession]
+public struct FatLibraryDocument: Codable {
+  public let schemaVersion: Int
+  public let sessions: [CoachingSession]
 
-  package init(schemaVersion: Int, sessions: [CoachingSession]) {
+  public init(schemaVersion: Int, sessions: [CoachingSession]) {
     self.schemaVersion = schemaVersion
     self.sessions = sessions
   }
 }
 
-package struct StoredSession: Codable {
-  package let id: UUID
-  package var name: String
-  package let createdAt: Date
-  package var updatedAt: Date
-  package var mode: PracticeMode
-  package var prompt: String
-  package var keepsRecordings: Bool
-  package var takes: [StoredTake]
-  package var mimicReference: StoredMimicReference?
-  package var mimicStyle: MimicStyle?
-  package var mimicAttemptStyles: [UUID: MimicStyle]?
-  package var archived: Bool?
-  package var transcriptionLocaleIdentifier: String?
+public struct StoredSession: Codable {
+  public let id: UUID
+  public var name: String
+  public let createdAt: Date
+  public var updatedAt: Date
+  public var mode: PracticeMode
+  public var prompt: String
+  public var keepsRecordings: Bool
+  public var takes: [StoredTake]
+  public var mimicReference: StoredMimicReference?
+  public var mimicStyle: MimicStyle?
+  public var mimicAttemptStyles: [UUID: MimicStyle]?
+  public var archived: Bool?
+  public var transcriptionLocaleIdentifier: String?
 
-  package init(
+  public init(
     id: UUID,
     name: String,
     createdAt: Date,
@@ -85,14 +85,14 @@ package struct StoredSession: Codable {
   }
 }
 
-package struct StoredTake: Codable, Equatable {
-  package let id: UUID
-  package let createdAt: Date
-  package let audioFileName: String
-  package let source: TakeSource?
-  package var savedTarget: TargetFocus?
+public struct StoredTake: Codable, Equatable {
+  public let id: UUID
+  public let createdAt: Date
+  public let audioFileName: String
+  public let source: TakeSource?
+  public var savedTarget: TargetFocus?
 
-  package init(
+  public init(
     id: UUID,
     createdAt: Date,
     audioFileName: String,
@@ -107,13 +107,13 @@ package struct StoredTake: Codable, Equatable {
   }
 }
 
-package struct StoredMimicReference: Codable {
-  package var sourceName: String
-  package var sourceStart: Double
-  package var sourceEnd: Double
-  package var take: StoredTake
+public struct StoredMimicReference: Codable {
+  public var sourceName: String
+  public var sourceStart: Double
+  public var sourceEnd: Double
+  public var take: StoredTake
 
-  package init(
+  public init(
     sourceName: String,
     sourceStart: Double,
     sourceEnd: Double,
@@ -136,20 +136,20 @@ private struct TakeAnalysisDocument: Codable {
   let sounds: TakeSounds?
 }
 
-package final class SessionStore: SessionStoring {
-  package static let currentSchemaVersion = 3
-  package static let analysisSchemaVersion = 1
+public final class SessionStore: SessionStoring {
+  public static let currentSchemaVersion = 3
+  public static let analysisSchemaVersion = 1
 
-  package let rootURL: URL
+  public let rootURL: URL
   private let libraryURL: URL
-  package private(set) var lastLoadSkippedTakeCount = 0
+  public private(set) var lastLoadSkippedTakeCount = 0
   /// Index stubs for takes whose analysis could not be read. Written back on save so a
   /// restored file reappears, and excluded from pruning.
   private var skippedTakeStubs: [UUID: [StoredTake]] = [:]
   /// Index stubs for sessions skipped whole (unreadable Mimic reference, or no readable takes).
   private var skippedSessionStubs: [UUID: StoredSession] = [:]
 
-  package init(rootURL: URL? = nil) throws {
+  public init(rootURL: URL? = nil) throws {
     if let rootURL {
       self.rootURL = rootURL
     } else {
@@ -163,9 +163,16 @@ package final class SessionStore: SessionStoring {
     }
     libraryURL = self.rootURL.appendingPathComponent("session-library.json")
     try FileManager.default.createDirectory(at: self.rootURL, withIntermediateDirectories: true)
+    #if os(iOS)
+      // Recordings stay on the phone, so they must not go into an iCloud backup either.
+      var folder = self.rootURL
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try folder.setResourceValues(values)
+    #endif
   }
 
-  package func load() throws -> [CoachingSession] {
+  public func load() throws -> [CoachingSession] {
     lastLoadSkippedTakeCount = 0
     skippedTakeStubs = [:]
     skippedSessionStubs = [:]
@@ -191,7 +198,7 @@ package final class SessionStore: SessionStoring {
 
   /// Persists the thin session index. Pass take IDs to rewrite those analysis blobs;
   /// `nil` rewrites every take; `[]` is index-only (still writes any missing blobs).
-  package func save(_ sessions: [CoachingSession], analysisTakeIDs: Set<UUID>? = nil) throws {
+  public func save(_ sessions: [CoachingSession], analysisTakeIDs: Set<UUID>? = nil) throws {
     for session in sessions {
       _ = try takeDirectory(sessionID: session.id)
       for take in analysisTargets(in: session, analysisTakeIDs: analysisTakeIDs) {
@@ -219,36 +226,36 @@ package final class SessionStore: SessionStoring {
     }
   }
 
-  package func recordingURL(sessionID: UUID, takeID: UUID) throws -> URL {
+  public func recordingURL(sessionID: UUID, takeID: UUID) throws -> URL {
     try takeDirectory(sessionID: sessionID)
       .appendingPathComponent("take-\(takeID.uuidString).wav")
   }
 
-  package func importedAudioURL(sessionID: UUID, takeID: UUID, fileExtension: String) throws -> URL
+  public func importedAudioURL(sessionID: UUID, takeID: UUID, fileExtension: String) throws -> URL
   {
     let normalizedExtension = fileExtension.isEmpty ? "wav" : fileExtension.lowercased()
     return try takeDirectory(sessionID: sessionID)
       .appendingPathComponent("take-\(takeID.uuidString)-imported.\(normalizedExtension)")
   }
 
-  package func referenceURL(sessionID: UUID) throws -> URL {
+  public func referenceURL(sessionID: UUID) throws -> URL {
     try takeDirectory(sessionID: sessionID).appendingPathComponent("reference.wav")
   }
 
-  package func analysisURL(sessionID: UUID, takeID: UUID) -> URL {
+  public func analysisURL(sessionID: UUID, takeID: UUID) -> URL {
     rootURL
       .appendingPathComponent("Sessions", isDirectory: true)
       .appendingPathComponent(sessionID.uuidString, isDirectory: true)
       .appendingPathComponent("take-\(takeID.uuidString).analysis.json")
   }
 
-  package func takeDirectory(sessionID: UUID) throws -> URL {
+  public func takeDirectory(sessionID: UUID) throws -> URL {
     let directory = sessionDirectoryURL(sessionID: sessionID)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory
   }
 
-  package func deleteSessionData(sessionID: UUID) throws {
+  public func deleteSessionData(sessionID: UUID) throws {
     let directory = sessionDirectoryURL(sessionID: sessionID)
     guard FileManager.default.fileExists(atPath: directory.path) else { return }
     try FileManager.default.removeItem(at: directory)
@@ -259,7 +266,7 @@ package final class SessionStore: SessionStoring {
   /// but a staged `reference.wav` qualify. A folder with any take audio or analysis is
   /// left alone: it may be a recording the index lost, and that must stay recoverable.
   @discardableResult
-  package func removeOrphanedSessionDirectories(knownSessionIDs: Set<UUID>) throws -> Int {
+  public func removeOrphanedSessionDirectories(knownSessionIDs: Set<UUID>) throws -> Int {
     let sessionsURL = rootURL.appendingPathComponent("Sessions", isDirectory: true)
     guard FileManager.default.fileExists(atPath: sessionsURL.path) else { return 0 }
     var removed = 0
@@ -279,7 +286,7 @@ package final class SessionStore: SessionStoring {
     return removed
   }
 
-  package func deleteTakeAnalysis(sessionID: UUID, takeID: UUID) throws {
+  public func deleteTakeAnalysis(sessionID: UUID, takeID: UUID) throws {
     let url = analysisURL(sessionID: sessionID, takeID: takeID)
     guard FileManager.default.fileExists(atPath: url.path) else { return }
     try FileManager.default.removeItem(at: url)

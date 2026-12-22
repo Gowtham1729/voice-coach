@@ -7,6 +7,12 @@ struct PracticeAudioSelector: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.studioSnapshot) private var snapshot
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  #if os(macOS)
+    private static let pageScrolls = false
+  #else
+    /// The iPhone screen scrolls as a whole, so the list shows every phrase.
+    private static let pageScrolls = true
+  #endif
   private var range: PracticeClipSelection { editor.activeSelection }
 
   var body: some View {
@@ -72,12 +78,18 @@ struct PracticeAudioSelector: View {
           }
         }
         .disabled(!range.isValid(in: draft.duration))
-        .controlSize(.small)
+        #if os(macOS)
+          .controlSize(.small)
+        #else
+          .buttonStyle(.bordered)
+          .foregroundStyle(Studio.accent)
+        #endif
         Spacer()
         Text("\(vcNumber(range.start, 1))–\(vcNumber(range.end, 1))s")
         Text("\(vcNumber(range.duration, 1))s selected")
       }
       .font(.caption.monospacedDigit()).foregroundStyle(Studio.secondary)
+      .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
     .padding(16)
     .desktopPanel()
@@ -85,7 +97,7 @@ struct PracticeAudioSelector: View {
 
   private var phraseList: some View {
     Group {
-      if snapshot {
+      if snapshot || Self.pageScrolls {
         VStack(spacing: 0) { rows }
       } else {
         ScrollViewReader { reader in
@@ -100,10 +112,14 @@ struct PracticeAudioSelector: View {
         }
       }
     }
-    .frame(height: min(195, CGFloat(editor.clips.count) * 65 - 1), alignment: .top)
+    .frame(
+      height: Self.pageScrolls ? nil : min(195, CGFloat(editor.clips.count) * 65 - 1),
+      alignment: .top
+    )
     .clipped()
     .padding(8)
     .desktopPanel()
+    .accessibilityElement(children: .contain)
     .accessibilityLabel("Suggested phrases")
   }
 
@@ -126,7 +142,12 @@ struct PracticeAudioSelector: View {
                 editor.setSelected(clip.id, selected: selected)
               })
           )
-          .toggleStyle(.checkbox).labelsHidden()
+          #if os(macOS)
+            .toggleStyle(.checkbox)
+          #else
+            .toggleStyle(CheckmarkToggleStyle())
+          #endif
+          .labelsHidden()
           .accessibilityLabel("Include: \(clip.text)")
           Button {
             model.stopPlayback()

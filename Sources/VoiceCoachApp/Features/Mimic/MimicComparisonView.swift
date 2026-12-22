@@ -28,10 +28,12 @@ struct MimicComparisonView: View {
     self.reference = reference
     self.attempt = attempt
     self.comparison = comparison
-    focusReferenceWordIndex = CoachingPlanner.mimic(
-      reference: reference, attempt: attempt,
-      pinnedTarget: attempt.savedTarget,
-      localeIdentifier: localeIdentifier).focus?.referenceWordIndex
+    focusReferenceWordIndex =
+      CoachingPlanner.mimic(
+        reference: reference, attempt: attempt,
+        pinnedTarget: attempt.savedTarget,
+        localeIdentifier: localeIdentifier
+      ).focus?.referenceWordIndex
     _metric = State(initialValue: MimicMetric(rawValue: initialMetric) ?? .pitch)
   }
 
@@ -40,10 +42,12 @@ struct MimicComparisonView: View {
       VStack(alignment: .leading, spacing: 16) {
         SectionEyebrow(text: "Transcripts")
         transcriptRow(
-          "Reference", transcription: reference.transcription, color: Studio.referenceSeries, source: .reference)
+          "Reference", transcription: reference.transcription, color: Studio.referenceSeries,
+          source: .reference)
         transcriptRow(
           "Your take", transcription: attempt.transcription, color: Studio.accent, source: .attempt)
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
       .padding(18)
       .desktopPanel()
 
@@ -53,29 +57,28 @@ struct MimicComparisonView: View {
 
       if comparison.correspondenceReliable {
         VStack(alignment: .leading, spacing: 14) {
-          HStack(spacing: 12) {
-            SectionEyebrow(text: "Comparison")
-            Spacer()
-            if !snapshot {
-              Toggle("Follow", isOn: $followPlayback)
-                .toggleStyle(.checkbox)
-                .font(.caption)
-                .help("Keep the playhead in view")
-            }
-            if snapshot {
-              Text(metric.rawValue)
-                .font(.caption.weight(.semibold))
-            } else {
-              Picker("Metric", selection: $metric) {
-                ForEach(MimicMetric.allCases) { metric in Text(metric.rawValue).tag(metric) }
+          #if os(macOS)
+            HStack(spacing: 12) {
+              SectionEyebrow(text: "Comparison")
+              Spacer()
+              if !snapshot {
+                Toggle("Follow", isOn: $followPlayback)
+                  .toggleStyle(.checkbox)
+                  .font(.caption)
+                  .help("Keep the playhead in view")
               }
-              .pickerStyle(.segmented)
-              .labelsHidden()
-              .tint(.primary)
-              .frame(maxWidth: 280)
+              if snapshot {
+                Text(metric.rawValue)
+                  .font(.caption.weight(.semibold))
+              } else {
+                metricPicker.frame(maxWidth: 280)
+              }
             }
-          }
-          Text(chartCaption)
+          #else
+            SectionEyebrow(text: "Comparison")
+            metricPicker
+          #endif
+          chartCaption
             .font(.caption)
             .foregroundStyle(Studio.secondary)
 
@@ -107,5 +110,14 @@ struct MimicComparisonView: View {
         .studioCard()
       }
     }
+  }
+
+  private var metricPicker: some View {
+    Picker("Metric", selection: $metric) {
+      ForEach(MimicMetric.allCases) { metric in Text(metric.rawValue).tag(metric) }
+    }
+    .pickerStyle(.segmented)
+    .labelsHidden()
+    .tint(.primary)
   }
 }

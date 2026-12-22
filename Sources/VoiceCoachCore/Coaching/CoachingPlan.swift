@@ -112,10 +112,13 @@ public enum CoachingPlanner {
     }
     let comparison = MimicComparison.compare(reference: reference, attempt: attempt)
     guard comparison.correspondenceReliable, comparison.pairs.count >= 5 else {
-      let notice: String
+      let notice: String?
       switch comparison.status {
       case .poorSnr, .clipping:
         notice = "This recording is noisy, so tips may be off. Try a quieter spot."
+      case _ where attempt.transcription == nil || reference.transcription == nil:
+        // There are no words to match, and the screen already says so.
+        notice = nil
       default:
         notice = "Not enough of your words matched the reference to compare."
       }

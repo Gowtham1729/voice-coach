@@ -1,18 +1,18 @@
 import Foundation
 import VoiceCoachCore
 
-package enum PracticeMode: String, Codable, CaseIterable, Identifiable, Sendable {
+public enum PracticeMode: String, Codable, CaseIterable, Identifiable, Sendable {
   case general
   case prompt
   case freeSpeaking
   case mimic
 
   // Keep legacy cases decodable for existing libraries, but new capture is Record or Mimic.
-  package static var allCases: [PracticeMode] { [.general, .mimic] }
+  public static var allCases: [PracticeMode] { [.general, .mimic] }
 
-  package var id: Self { self }
+  public var id: Self { self }
 
-  package var title: String {
+  public var title: String {
     switch self {
     case .general: "Practice"
     case .prompt: "Read a prompt"
@@ -21,7 +21,7 @@ package enum PracticeMode: String, Codable, CaseIterable, Identifiable, Sendable
     }
   }
 
-  package var detail: String {
+  public var detail: String {
     switch self {
     case .general: "Speak on any topic."
     case .prompt: "Read a short prompt aloud."
@@ -30,7 +30,7 @@ package enum PracticeMode: String, Codable, CaseIterable, Identifiable, Sendable
     }
   }
 
-  package var icon: String {
+  public var icon: String {
     switch self {
     case .general: "mic.fill"
     case .prompt: "doc.text.fill"
@@ -40,12 +40,12 @@ package enum PracticeMode: String, Codable, CaseIterable, Identifiable, Sendable
   }
 }
 
-package enum MimicStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+public enum MimicStyle: String, Codable, CaseIterable, Identifiable, Sendable {
   case listenAndRepeat
   case speakAlong
 
-  package var id: Self { self }
-  package var title: String {
+  public var id: Self { self }
+  public var title: String {
     switch self {
     case .listenAndRepeat: "Listen & Repeat"
     case .speakAlong: "Speak Along"
@@ -53,13 +53,13 @@ package enum MimicStyle: String, Codable, CaseIterable, Identifiable, Sendable {
   }
 }
 
-package struct MimicReference: Codable, Equatable, Sendable {
-  package var sourceName: String
-  package var take: PracticeSession
-  package var sourceStart: Double
-  package var sourceEnd: Double
+public struct MimicReference: Codable, Equatable, Sendable {
+  public var sourceName: String
+  public var take: PracticeSession
+  public var sourceStart: Double
+  public var sourceEnd: Double
 
-  package init(sourceName: String, take: PracticeSession, sourceStart: Double, sourceEnd: Double) {
+  public init(sourceName: String, take: PracticeSession, sourceStart: Double, sourceEnd: Double) {
     self.sourceName = sourceName
     self.take = take
     self.sourceStart = sourceStart
@@ -67,22 +67,22 @@ package struct MimicReference: Codable, Equatable, Sendable {
   }
 }
 
-package struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
-  package let id: UUID
-  package var name: String
-  package let createdAt: Date
-  package var updatedAt: Date
-  package var mode: PracticeMode
-  package var prompt: String
-  package var keepsRecordings: Bool
-  package var takes: [PracticeSession]
-  package var mimicReference: MimicReference?
-  package var mimicStyle: MimicStyle?
-  package var mimicAttemptStyles: [UUID: MimicStyle]?
-  package var transcriptionLocaleIdentifier: String?
-  package var archived: Bool
+public struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
+  public let id: UUID
+  public var name: String
+  public let createdAt: Date
+  public var updatedAt: Date
+  public var mode: PracticeMode
+  public var prompt: String
+  public var keepsRecordings: Bool
+  public var takes: [PracticeSession]
+  public var mimicReference: MimicReference?
+  public var mimicStyle: MimicStyle?
+  public var mimicAttemptStyles: [UUID: MimicStyle]?
+  public var transcriptionLocaleIdentifier: String?
+  public var archived: Bool
 
-  package init(
+  public init(
     id: UUID = UUID(),
     name: String,
     createdAt: Date = Date(),
@@ -112,21 +112,21 @@ package struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
     self.archived = archived
   }
 
-  package var latestTake: PracticeSession? { takes.last }
-  package var takeCount: Int { takes.count }
-  package var isMimic: Bool { mode == .mimic }
-  package var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
+  public var latestTake: PracticeSession? { takes.last }
+  public var takeCount: Int { takes.count }
+  public var isMimic: Bool { mode == .mimic }
+  public var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
   /// Visible grouping for repeating general work. Mimic is a separate workspace.
-  package var isRetryStack: Bool { !isMimic && (!trimmedPrompt.isEmpty || takes.count >= 2) }
-  package var isStandaloneRecording: Bool { !isMimic && trimmedPrompt.isEmpty && takes.count == 1 }
-  package var isEmptyLegacy: Bool { !isMimic && takes.isEmpty }
+  public var isRetryStack: Bool { !isMimic && (!trimmedPrompt.isEmpty || takes.count >= 2) }
+  public var isStandaloneRecording: Bool { !isMimic && trimmedPrompt.isEmpty && takes.count == 1 }
+  public var isEmptyLegacy: Bool { !isMimic && takes.isEmpty }
 
-  package func takeNumber(for takeID: UUID) -> Int? {
+  public func takeNumber(for takeID: UUID) -> Int? {
     guard let index = takes.firstIndex(where: { $0.id == takeID }) else { return nil }
     return index + 1
   }
 
-  package func userRecordedDuration() -> Double {
+  public func userRecordedDuration() -> Double {
     takes.reduce(0) { sum, take in
       take.takeSource == .recorded ? sum + take.result.metrics.duration : sum
     }
@@ -143,7 +143,7 @@ package struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
   /// Applies `change` to the sound data of one take or of the Reference. False when no take
   /// has that id.
   @discardableResult
-  package mutating func updateSounds(
+  public mutating func updateSounds(
     takeID: UUID, _ change: (inout TakeSounds) -> Void
   ) -> Bool {
     func updated(_ take: PracticeSession) -> PracticeSession {
@@ -164,7 +164,7 @@ package struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
 
   /// Removes everything one engine made in this practice (FR-27). Returns the ids of the takes
   /// whose analysis file changed. Audio, transcripts and other analysis stay as they are.
-  package mutating func removeSoundResults(engineID: String) -> Set<UUID> {
+  public mutating func removeSoundResults(engineID: String) -> Set<UUID> {
     let changed = allPracticeTakes.filter {
       $0.sounds?.comparisons[engineID] != nil || $0.sounds?.referenceAnalyses[engineID] != nil
     }.map(\.id)
@@ -177,7 +177,7 @@ package struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
     case mimicReference, mimicStyle, mimicAttemptStyles, archived, transcriptionLocaleIdentifier
   }
 
-  package init(from decoder: Decoder) throws {
+  public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     id = try container.decode(UUID.self, forKey: .id)
     name = try container.decode(String.self, forKey: .name)
@@ -196,7 +196,7 @@ package struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
     archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
   }
 
-  package func encode(to encoder: Encoder) throws {
+  public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(id, forKey: .id)
     try container.encode(name, forKey: .name)
@@ -215,8 +215,8 @@ package struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
   }
 }
 
-package enum RecordingTitle {
-  package static func make(date: Date = Date()) -> String {
+public enum RecordingTitle {
+  public static func make(date: Date = Date()) -> String {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "d MMM, h:mm a"

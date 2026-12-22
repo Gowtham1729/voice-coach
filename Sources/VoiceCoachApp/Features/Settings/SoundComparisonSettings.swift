@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// Install state of one Sound comparison engine, in the Parakeet row's words (FR-23).
@@ -186,8 +185,7 @@ struct SoundEngineInstallInstructions: View {
         Button("Check Again", action: onCheckAgain)
         Spacer()
         Button(copied ? "Copied" : "Copy Command") {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(engine.installCommand, forType: .string)
+          Platform.copy(engine.installCommand)
           copied = true
         }
         .keyboardShortcut(.defaultAction)

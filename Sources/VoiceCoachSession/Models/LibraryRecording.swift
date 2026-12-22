@@ -2,26 +2,26 @@ import Foundation
 import VoiceCoachCore
 
 /// One take with its practice context. Mimic references are never included.
-package struct LibraryRecording: Identifiable, Equatable, Sendable {
-  package let sessionID: UUID
-  package let take: PracticeSession
-  package let groupName: String
-  package let prompt: String
-  package let isMimicAttempt: Bool
-  package let mimicSourceName: String?
-  package let takeNumber: Int
-  package let takeCount: Int
-  package let isRetryStack: Bool
-  package let archived: Bool
+public struct LibraryRecording: Identifiable, Equatable, Sendable {
+  public let sessionID: UUID
+  public let take: PracticeSession
+  public let groupName: String
+  public let prompt: String
+  public let isMimicAttempt: Bool
+  public let mimicSourceName: String?
+  public let takeNumber: Int
+  public let takeCount: Int
+  public let isRetryStack: Bool
+  public let archived: Bool
 
-  package var id: UUID { take.id }
-  package var isImported: Bool { take.takeSource != .recorded }
+  public var id: UUID { take.id }
+  public var isImported: Bool { take.takeSource != .recorded }
 
-  package var iconSymbol: String {
+  public var iconSymbol: String {
     isMimicAttempt ? "waveform.path" : take.takeSource.icon
   }
 
-  package var sidebarTitle: String {
+  public var sidebarTitle: String {
     if isMimicAttempt {
       return mimicSourceName.flatMap { $0.isEmpty ? nil : $0 } ?? groupName
     }
@@ -31,12 +31,12 @@ package struct LibraryRecording: Identifiable, Equatable, Sendable {
     return groupName
   }
 
-  package var sidebarSubtitle: String {
+  public var sidebarSubtitle: String {
     if isMimicAttempt { return "Take \(takeNumber) · With reference" }
     return take.takeSource.title
   }
 
-  package var displayTitle: String {
+  public var displayTitle: String {
     if isMimicAttempt {
       let source = mimicSourceName.flatMap { $0.isEmpty ? nil : $0 } ?? groupName
       return "\(source) · Take \(takeNumber) · \(Self.timeText(take.createdAt))"
@@ -47,13 +47,13 @@ package struct LibraryRecording: Identifiable, Equatable, Sendable {
     return groupName
   }
 
-  package var subtitle: String {
+  public var subtitle: String {
     if isMimicAttempt { return "Take \(takeNumber) of \(takeCount) · With reference" }
     if isRetryStack { return prompt.isEmpty ? "Take \(takeNumber) of \(takeCount)" : prompt }
     return take.takeSource.title
   }
 
-  package var accessibilityLabel: String {
+  public var accessibilityLabel: String {
     if isMimicAttempt {
       let source = mimicSourceName ?? groupName
       return "\(source), take \(takeNumber) of \(takeCount), with reference"
@@ -64,7 +64,7 @@ package struct LibraryRecording: Identifiable, Equatable, Sendable {
     return "\(groupName), \(take.takeSource.title)"
   }
 
-  package var stackLabel: String {
+  public var stackLabel: String {
     guard !prompt.isEmpty else { return groupName }
     // Compare word counts: collapsing repeated spaces shortens the text without
     // truncating it, and that must not add an ellipsis.
@@ -77,7 +77,7 @@ package struct LibraryRecording: Identifiable, Equatable, Sendable {
     date.formatted(date: .omitted, time: .shortened)
   }
 
-  package static func make(session: CoachingSession, take: PracticeSession) -> LibraryRecording? {
+  public static func make(session: CoachingSession, take: PracticeSession) -> LibraryRecording? {
     guard let number = session.takeNumber(for: take.id) else { return nil }
     return LibraryRecording(
       sessionID: session.id,
@@ -93,7 +93,7 @@ package struct LibraryRecording: Identifiable, Equatable, Sendable {
     )
   }
 
-  package func matches(query: String) -> Bool {
+  public func matches(query: String) -> Bool {
     guard !query.isEmpty else { return true }
     if displayTitle.localizedCaseInsensitiveContains(query) { return true }
     if groupName.localizedCaseInsensitiveContains(query) { return true }
@@ -104,8 +104,8 @@ package struct LibraryRecording: Identifiable, Equatable, Sendable {
   }
 }
 
-package enum RecordingCatalog {
-  package static func recordings(from sessions: [CoachingSession], includeArchived: Bool = false)
+public enum RecordingCatalog {
+  public static func recordings(from sessions: [CoachingSession], includeArchived: Bool = false)
     -> [LibraryRecording]
   {
     sessions.flatMap { session in
@@ -115,7 +115,7 @@ package enum RecordingCatalog {
     .sorted { $0.take.createdAt > $1.take.createdAt }
   }
 
-  package static func recording(takeID: UUID, in sessions: [CoachingSession]) -> LibraryRecording? {
+  public static func recording(takeID: UUID, in sessions: [CoachingSession]) -> LibraryRecording? {
     for session in sessions {
       if let take = session.takes.first(where: { $0.id == takeID }) {
         return LibraryRecording.make(session: session, take: take)

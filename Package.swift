@@ -4,9 +4,10 @@ import PackageDescription
 
 let package = Package(
   name: "VoiceCoach",
-  platforms: [.macOS(.v26)],
+  platforms: [.macOS(.v26), .iOS(.v26)],
   products: [
     .library(name: "VoiceCoachCore", targets: ["VoiceCoachCore"]),
+    .library(name: "VoiceCoachSession", targets: ["VoiceCoachSession"]),
     .executable(name: "VoiceCoachApp", targets: ["VoiceCoachApp"]),
     .executable(name: "VoiceCoachSelfTest", targets: ["VoiceCoachSelfTest"]),
   ],

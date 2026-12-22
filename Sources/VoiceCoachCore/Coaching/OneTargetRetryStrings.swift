@@ -28,6 +28,7 @@ public enum OneTargetRetryStrings {
   // MARK: - No Cue Neutral Lines
   public static let noLongPauses = "No long pauses in this take."
   public static let noReferenceAlignment = "Not enough of your words matched the reference to suggest a fix. Replay both to compare."
+  public static let noClearDifference = "No single word stands out to work on. Replay both to compare."
   public static let noNonEnglishWordCue = "Tips for single words work in English for now. Replay both to compare by ear."
   public static let neutralRetryLineTemplate = "The difference is too small for us to tell. Listen to ‘{word}’ in each take."
   public static let unmeasuredRetryLineTemplate = "We couldn’t measure ‘{word}’ in this take. Listen to it in each take."

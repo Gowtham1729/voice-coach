@@ -62,11 +62,13 @@ extension AppModel {
     else {
       pendingCaptureIsNewSession = false
       pendingImportSourceURL = nil
+      pendingPrompt = nil
       return
     }
     try? store.deleteSessionData(sessionID: id)
     pendingCaptureIsNewSession = false
     pendingImportSourceURL = nil
+    pendingPrompt = nil
     if selectedSessionID == id { selectedSessionID = nil }
   }
 
@@ -157,6 +159,26 @@ extension AppModel {
     analyze(url: url, takeID: takeID)
   }
 
+  /// Stops and throws the recording away. Nothing is saved and earlier takes stay.
+  func discardRecording() {
+    guard isRecording else { return }
+    mimicCountInTask?.cancel()
+    recorder.stopPlayback()
+    stopPlaybackTimer()
+    isPlaying = false
+    playbackTime = 0
+    mimicAlong = false
+    recorder.stop()
+    timer?.invalidate()
+    timer = nil
+    isRecording = false
+    mimicPhase = .ready
+    if let recordingURL { try? FileManager.default.removeItem(at: recordingURL) }
+    recordingURL = nil
+    recordingTakeID = nil
+    discardPendingStandaloneIfEmpty()
+  }
+
   // MARK: - Recording analysis
 
   @discardableResult
@@ -198,13 +220,16 @@ extension AppModel {
           append(take, toSessionID: captureSessionID, localeIdentifier: locale?.identifier)
         }
         transcriptionNotice = notice
-        if transcription == nil, let notice,
-          sessions.contains(where: { session in session.takes.contains { $0.id == takeID } })
-        {
-          presentError(
-            title: "Transcription failed",
-            message: "Your audio was saved. \(notice)")
-        }
+        #if os(macOS)
+          // The iPhone app shows the notice on the page, so a take never ends in an alert.
+          if transcription == nil, let notice,
+            sessions.contains(where: { session in session.takes.contains { $0.id == takeID } })
+          {
+            presentError(
+              title: "Transcription failed",
+              message: "Your audio was saved. \(notice)")
+          }
+        #endif
         maybeScheduleSmartTitleAfterStandaloneSave(
           captureIsNewSession: captureIsNewSession,
           captureImportURL: captureImportURL,
@@ -389,7 +414,7 @@ extension AppModel {
         pendingMimicSessionID = sessionID
         presentError(
           title: "Save failed",
-          message: "The recording is still on this Mac. Try again, or show the file.")
+          message: "The recording is still on this \(HostDevice.name). Try saving again.")
       }
       return
     }
@@ -418,6 +443,8 @@ extension AppModel {
     let name: String
     if let source = pendingImportSourceURL {
       name = PracticeNaming.cleaned(fileName: source.deletingPathExtension().lastPathComponent)
+    } else if let line = pendingPrompt {
+      name = String(line.prefix(80))
     } else {
       name = RecordingTitle.make(date: take.createdAt)
     }
@@ -425,7 +452,7 @@ extension AppModel {
       id: sessionID,
       name: name,
       mode: .general,
-      prompt: "",
+      prompt: pendingPrompt ?? "",
       keepsRecordings: true,
       takes: [take],
       transcriptionLocaleIdentifier: localeIdentifier
@@ -434,13 +461,14 @@ extension AppModel {
     selectedTakeID = take.id
     pendingCaptureIsNewSession = false
     pendingImportSourceURL = nil
+    pendingPrompt = nil
     sortSessions()
     guard persist(analysisTakeIDs: [take.id]) else {
       sessions.removeAll { $0.id == sessionID }
       selectedTakeID = nil
       presentError(
         title: "Save failed",
-        message: "The recording is still on this Mac but wasn’t added to the library.")
+        message: "The recording is still on this \(HostDevice.name) but wasn’t added to the library.")
       return
     }
     toastMessage = saveToast(for: take.takeSource)
@@ -453,7 +481,7 @@ extension AppModel {
     switch source {
     case .recorded: "Recording saved"
     case .importedAudio, .importedVideo: "Import saved"
-    case .systemAudio: "Mac audio saved"
+    case .systemAudio: "\(HostDevice.name) audio saved"
     }
   }
 
@@ -487,7 +515,7 @@ extension AppModel {
 
   func startPlaybackTimer() {
     playbackTimer?.invalidate()
-    playbackTimer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
+    let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
       Task { @MainActor [weak self] in
         guard let self, self.isPlaying else { return }
         self.playbackTime = self.recorder.currentTime
@@ -497,6 +525,9 @@ extension AppModel {
         }
       }
     }
+    playbackTimer = timer
+    // `.common` keeps the playhead moving while someone scrolls.
+    RunLoop.main.add(timer, forMode: .common)
   }
 
   func stopPlaybackTimer() {

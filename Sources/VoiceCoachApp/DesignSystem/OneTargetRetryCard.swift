@@ -12,7 +12,13 @@ struct OneTargetRetryCard: View {
   private var isReference: Bool { session.isMimic }
 
   private func line(for plan: CoachingPlan) -> String {
-    guard take.transcription != nil else { return OneTargetRetryStrings.noTranscript }
+    guard take.transcription != nil else {
+      #if os(iOS)
+        // The Mac app gives the reason in an alert when the take is saved.
+        if let notice = model.transcriptionNotice { return notice }
+      #endif
+      return OneTargetRetryStrings.noTranscript
+    }
     if isReference {
       if let evaluation = plan.retryEvaluation {
         if evaluation.verdict == .neutral {
@@ -30,11 +36,13 @@ struct OneTargetRetryCard: View {
         guard let reference = session.mimicReference?.take else {
           return OneTargetRetryStrings.noReferenceAlignment
         }
-        return CoachingPlanner.supportsEnglishWordCues(
-          reference: reference, attempt: take,
-          localeIdentifier: session.transcriptionLocaleIdentifier)
-          ? OneTargetRetryStrings.noReferenceAlignment
-          : OneTargetRetryStrings.noNonEnglishWordCue
+        guard
+          CoachingPlanner.supportsEnglishWordCues(
+            reference: reference, attempt: take,
+            localeIdentifier: session.transcriptionLocaleIdentifier)
+        else { return OneTargetRetryStrings.noNonEnglishWordCue }
+        return MimicComparison.compare(reference: reference, attempt: take).correspondenceReliable
+          ? OneTargetRetryStrings.noClearDifference : OneTargetRetryStrings.noReferenceAlignment
       }
       switch focus.kind {
       case .pitch: return OneTargetRetryStrings.pitchCue(word: focus.word)

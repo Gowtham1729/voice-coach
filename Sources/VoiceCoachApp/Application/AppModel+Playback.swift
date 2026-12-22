@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 extension AppModel {
@@ -70,32 +69,36 @@ extension AppModel {
   }
 
   func exportCurrent() {
-    guard let take = selectedTake else { return }
-    let panel = NSOpenPanel()
-    panel.title = "Export Take"
-    panel.prompt = "Export"
-    panel.canChooseFiles = false
-    panel.canChooseDirectories = true
-    panel.canCreateDirectories = true
-    panel.allowsMultipleSelection = false
-    guard panel.runModal() == .OK, let parent = panel.url else { return }
+    #if os(macOS)
+      guard let parent = Platform.chooseFolder(title: "Export Take", prompt: "Export") else {
+        return
+      }
+      do {
+        let folder = try writeExport(in: parent)
+        toastMessage = "Export complete"
+        Platform.reveal(folder)
+      } catch {
+        presentError(
+          title: "Export failed", message: "Couldn’t write the audio and report files.")
+      }
+    #endif
+  }
+
+  /// Writes the selected take's audio and report into a new folder and returns it.
+  func writeExport(in parent: URL) throws -> URL {
+    guard let take = selectedTake else { throw CocoaError(.fileNoSuchFile) }
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyy-MM-dd-HH-mm-ss"
     let folder = parent.appendingPathComponent(
       "Ichido \(formatter.string(from: take.createdAt))", isDirectory: true)
-    do {
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-      let extensionName = take.audioURL.pathExtension.isEmpty ? "m4a" : take.audioURL.pathExtension
-      try FileManager.default.copyItem(
-        at: take.audioURL, to: folder.appendingPathComponent("recording.\(extensionName)"))
-      try report.write(
-        to: folder.appendingPathComponent("voice-report.json"), atomically: true, encoding: .utf8)
-      toastMessage = "Export complete"
-      NSWorkspace.shared.activateFileViewerSelecting([folder])
-    } catch {
-      presentError(title: "Export failed", message: "Couldn’t write the audio and report files.")
-    }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    let extensionName = take.audioURL.pathExtension.isEmpty ? "m4a" : take.audioURL.pathExtension
+    try FileManager.default.copyItem(
+      at: take.audioURL, to: folder.appendingPathComponent("recording.\(extensionName)"))
+    try report.write(
+      to: folder.appendingPathComponent("voice-report.json"), atomically: true, encoding: .utf8)
+    return folder
   }
 
-  func revealStorage() { NSWorkspace.shared.activateFileViewerSelecting([storageLocation]) }
+  func revealStorage() { Platform.reveal(storageLocation) }
 }

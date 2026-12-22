@@ -125,23 +125,21 @@ struct InteractiveGraphOverlay: View {
         // Interactive hit area
         Color.clear
           .contentShape(Rectangle())
-          .gesture(
-            DragGesture(minimumDistance: 0)
-              .onChanged { value in
-                isDragging = true
-                let clampedX = max(0, min(value.location.x, width))
-                let time = TimelineScale.time(for: clampedX, width: width, duration: duration)
-                dragTime = time
-                onScrub?(time)
-              }
-              .onEnded { value in
-                let clampedX = max(0, min(value.location.x, width))
-                let time = TimelineScale.time(for: clampedX, width: width, duration: duration)
-                isDragging = false
-                dragTime = nil
-                onSeek(time)
-              }
-          )
+          #if os(iOS)
+            .onTapGesture { location in
+              onSeek(TimelineScale.time(for: location.x, width: width, duration: duration))
+            }
+            .gesture(
+              SidewaysPan(
+                onChanged: { scrub(to: $0, width: width) },
+                onEnded: { endScrub(at: $0, width: width) }))
+          #else
+            .gesture(
+              DragGesture(minimumDistance: 0)
+                .onChanged { scrub(to: $0.location.x, width: width) }
+                .onEnded { endScrub(at: $0.location.x, width: width) }
+            )
+          #endif
           .onContinuousHover { phase in
             switch phase {
             case .active(let location):
@@ -180,6 +178,19 @@ struct InteractiveGraphOverlay: View {
     }
   }
 
+  private func scrub(to x: CGFloat, width: CGFloat) {
+    isDragging = true
+    let time = TimelineScale.time(for: x, width: width, duration: duration)
+    dragTime = time
+    onScrub?(time)
+  }
+
+  private func endScrub(at x: CGFloat, width: CGFloat) {
+    isDragging = false
+    dragTime = nil
+    onSeek(TimelineScale.time(for: x, width: width, duration: duration))
+  }
+
   private func makeBadgeLabel(for time: Double) -> String {
     let timeStr = String(format: "%.1fs", time)
     guard let unit, let points, !points.isEmpty else {
@@ -198,3 +209,37 @@ struct InteractiveGraphOverlay: View {
     }
   }
 }
+
+#if os(iOS)
+  /// Charts sit in a scrolling page. Only a sideways drag scrubs, so an up or down drag still scrolls.
+  private struct SidewaysPan: UIGestureRecognizerRepresentable {
+    let onChanged: (CGFloat) -> Void
+    let onEnded: (CGFloat) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+      func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+        let velocity = pan.velocity(in: pan.view)
+        return abs(velocity.x) > abs(velocity.y)
+      }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+      let pan = UIPanGestureRecognizer()
+      pan.maximumNumberOfTouches = 1
+      pan.delegate = context.coordinator
+      return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+      let x = context.converter.localLocation.x
+      switch recognizer.state {
+      case .began, .changed: onChanged(x)
+      case .ended, .cancelled, .failed: onEnded(x)
+      default: break
+      }
+    }
+  }
+#endif

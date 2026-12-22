@@ -15,58 +15,104 @@ struct TakePlaybackRow<Trailing: View>: View {
   var onPlay: (() -> Void)? = nil
   var onSeek: ((Double) -> Void)? = nil
   var onScrub: ((Double) -> Void)? = nil
+  /// False when nothing follows the buttons, so a phone can use a shorter layout.
+  var hasTrailing = true
   @ViewBuilder var trailing: () -> Trailing
 
   var body: some View {
-    HStack(spacing: large ? 18 : 11) {
-      if let onPreviousWord {
-        wordStepButton(
-          systemImage: "backward.frame.fill",
-          help: "Previous word (←)",
-          shortcut: .leftArrow,
-          active: canStepPreviousWord,
-          action: onPreviousWord
-        )
+    #if os(macOS)
+      HStack(spacing: large ? 18 : 11) {
+        previousWordButton
+        playButton
+        nextWordButton
+        timeline
+        trailing()
       }
+    #else
+      phoneLayout.dynamicTypeSize(...DynamicTypeSize.xLarge)
+    #endif
+  }
 
-      playButton
-
-      if let onNextWord {
-        wordStepButton(
-          systemImage: "forward.frame.fill",
-          help: "Next word (→)",
-          shortcut: .rightArrow,
-          active: canStepNextWord,
-          action: onNextWord
-        )
-      }
-
-      VStack(spacing: 6) {
-        InteractiveWaveformView(
-          points: take.result.waveform,
-          duration: take.result.metrics.duration,
-          playbackTime: model.playbackTime,
-          isPlaying: model.isPlaying,
-          color: waveformColor,
-          highlightedRange: highlightedRange,
-          onSeek: { time in (onSeek ?? { model.seek(to: $0, autoplay: true) })(time) },
-          onScrub: { time in (onScrub ?? { model.seek(to: $0) })(time) }
-        )
-        .frame(height: large ? 48 : 30)
-        if large {
-          HStack {
-            Text(vcDuration(model.playbackTime))
-            Spacer()
-            Text(vcDuration(take.result.metrics.duration))
+  #if os(iOS)
+    /// A phone fits one button beside the waveform. More buttons go below it.
+    @ViewBuilder
+    private var phoneLayout: some View {
+      if !hasTrailing, onPreviousWord == nil, onNextWord == nil {
+        HStack(alignment: .top, spacing: 14) {
+          playButton
+          timeline
+        }
+      } else {
+        VStack(spacing: 10) {
+          timeline
+          HStack(spacing: 10) {
+            previousWordButton
+            playButton
+            nextWordButton
+            if hasTrailing {
+              Spacer(minLength: 8)
+              trailing()
+            }
           }
-          .font(.system(size: 9, design: .monospaced))
-          .foregroundStyle(Studio.secondary)
         }
       }
-      .frame(maxWidth: .infinity)
-
-      trailing()
     }
+  #endif
+
+  @ViewBuilder
+  private var previousWordButton: some View {
+    if let onPreviousWord {
+      wordStepButton(
+        systemImage: "backward.frame.fill",
+        title: "Previous word",
+        shortcut: .leftArrow,
+        active: canStepPreviousWord,
+        action: onPreviousWord
+      )
+    }
+  }
+
+  @ViewBuilder
+  private var nextWordButton: some View {
+    if let onNextWord {
+      wordStepButton(
+        systemImage: "forward.frame.fill",
+        title: "Next word",
+        shortcut: .rightArrow,
+        active: canStepNextWord,
+        action: onNextWord
+      )
+    }
+  }
+
+  private var timeline: some View {
+    VStack(spacing: 6) {
+      InteractiveWaveformView(
+        points: take.result.waveform,
+        duration: take.result.metrics.duration,
+        playbackTime: model.playbackTime,
+        isPlaying: model.isPlaying,
+        color: waveformColor,
+        highlightedRange: highlightedRange,
+        onSeek: { time in (onSeek ?? { model.seek(to: $0, autoplay: true) })(time) },
+        onScrub: { time in (onScrub ?? { model.seek(to: $0) })(time) }
+      )
+      .frame(height: large ? 48 : 30)
+      if large {
+        HStack {
+          Text(vcDuration(model.playbackTime))
+          Spacer()
+          Text(vcDuration(take.result.metrics.duration))
+        }
+        #if os(macOS)
+          .font(.system(size: 9, design: .monospaced))
+        #else
+          .font(.caption2.monospacedDigit())
+        #endif
+        .foregroundStyle(Studio.secondary)
+      }
+    }
+    .frame(maxWidth: .infinity)
   }
 
   private var playButton: some View {
@@ -86,7 +132,7 @@ struct TakePlaybackRow<Trailing: View>: View {
 
   private func wordStepButton(
     systemImage: String,
-    help: String,
+    title: String,
     shortcut: KeyEquivalent,
     active: Bool,
     action: @escaping () -> Void
@@ -100,8 +146,8 @@ struct TakePlaybackRow<Trailing: View>: View {
     .buttonBorderShape(.circle)
     .tint(.primary)
     .studioGlassButton()
-    .help(help)
-    .accessibilityLabel(help)
+    .help("\(title) (\(shortcut == .leftArrow ? "←" : "→"))")
+    .accessibilityLabel(title)
     .opacity(active ? 1 : 0.38)
     .keyboardShortcut(shortcut, modifiers: [])
   }
@@ -134,6 +180,7 @@ extension TakePlaybackRow where Trailing == EmptyView {
     self.onPlay = onPlay
     self.onSeek = onSeek
     self.onScrub = onScrub
+    self.hasTrailing = false
     self.trailing = { EmptyView() }
   }
 }
@@ -180,7 +227,11 @@ struct MimicComparePlaybackRow: View {
       onScrub: { time in model.playbackTime = time }
     ) {
       listenModeControl
-        .frame(width: 140)
+        #if os(macOS)
+          .frame(width: 140)
+        #else
+          .frame(maxWidth: 190)
+        #endif
     }
     .id("\(activeTake.id)-\(model.mimicPlaybackSource)")
     .accessibilityElement(children: .contain)
@@ -204,7 +255,12 @@ struct MimicComparePlaybackRow: View {
     let label = Text(source.title)
       .font(.caption.weight(selected ? .semibold : .regular))
       .frame(maxWidth: .infinity)
-      .padding(.vertical, 6)
+      #if os(macOS)
+        .padding(.vertical, 6)
+      #else
+        .lineLimit(1)
+        .frame(minHeight: 38)
+      #endif
       .contentShape(Rectangle())
 
     if snapshot {

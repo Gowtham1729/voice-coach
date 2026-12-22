@@ -19,7 +19,7 @@ public enum AudioImportError: LocalizedError {
     case .noAudioTrack:
       "This file has no audio track."
     case .unsupportedMedia:
-      "Choose an audio or video file macOS can play."
+      "Choose an audio or video file your \(HostDevice.name) can play."
     case .exportFailed:
       "Couldn’t prepare this clip."
     case .invalidExcerpt:

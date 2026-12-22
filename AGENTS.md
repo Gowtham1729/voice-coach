@@ -4,7 +4,7 @@ Operating manual for coding agents. Prefer this file over guessing, and prefer `
 
 ## What this repo is
 
-Local-first **Ichido**: a **macOS 26+** SwiftUI speaking-practice studio (Swift 6.2). Record or import takes, run on-device acoustic analysis and optional transcription, and persist a private library. Not a web app. Recordings are never uploaded.
+Local-first **Ichido**: a SwiftUI speaking-practice studio for **macOS 26+** and **iOS 26+** (Swift 6.2). Both apps share one codebase. Record or import takes, run on-device acoustic analysis and optional transcription, and persist a private library. Not a web app. Recordings are never uploaded.
 
 ## Layout
 
@@ -12,11 +12,13 @@ Local-first **Ichido**: a **macOS 26+** SwiftUI speaking-practice studio (Swift 
 | --- | --- | --- |
 | DSP / reports / ASR | `Sources/VoiceCoachCore/` | No SwiftUI, AppKit, or session persistence. Linux-buildable when AVFoundation is absent |
 | Session domain / persistence | `Sources/VoiceCoachSession/` | Foundation only. Depends on Core, not on the app |
-| App UI / capture | `Sources/VoiceCoachApp/` | macOS only: `App/`, `Application/`, `Navigation/`, `Features/`, `Services/`, `Support/`, `DesignSystem/`, `Visualization/`, `Models/`, `PreviewSupport/` |
+| App UI / capture | `Sources/VoiceCoachApp/` | The Mac app, and the views and services the iPhone app shares: `App/`, `Application/`, `Navigation/`, `Features/`, `Services/`, `Support/`, `DesignSystem/`, `Visualization/`, `Models/`, `PreviewSupport/` |
+| iPhone app | `ios/` | `Ichido.xcodeproj` compiles most of `Sources/VoiceCoachApp/` plus the phone screens in `ios/Ichido/`. See **iPhone app** below |
 | Unit tests | `Tests/VoiceCoachCoreTests/`, `Tests/VoiceCoachSessionTests/` | Swift Testing |
 | App coordination tests | `Tests/VoiceCoachAppTests/` | macOS-only save and rejection checks |
 | Contract smoke | `Sources/VoiceCoachSelfTest/main.swift` | Acoustic and report invariants. Do not grow this for ordinary unit tests |
 | Bundle resources | `Resources/` | Packaged by `scripts/build-app.sh` |
+| iPhone docs | `docs/ios/` | Decisions, open questions and research for the iPhone app |
 | Marketing site | `website/` | Static promo site at https://ichido.app/. See `docs/marketing-website.md` |
 | Scripts | `scripts/`, `script/build_and_run.sh` | Use these. Do not invent build steps |
 | Model conversion | `tools/sound-comparison/` | Python run by `scripts/setup-sound-comparison.sh` in a temporary uv env. Not part of the app |
@@ -40,6 +42,7 @@ Run from the repo root. Scripts prefer the Xcode toolchain when it is present.
 ./scripts/test.sh                 # Core + Session unit tests
 ./scripts/test.sh --all           # What CI job `test` runs before `build-app.sh`
 ./script/build_and_run.sh         # Dev app. Flags: --debug --logs --telemetry --verify
+./scripts/build-ios.sh            # iPhone app for the simulator, unsigned. CI job `ios`
 ./scripts/build-app.sh            # CI and local bundle; ad-hoc unless --developer-id
 ./scripts/render-previews.sh      # SelfTest + DEBUG layout PNGs in build/previews
 ./scripts/setup-transcription.sh  # Optional local ASR (~714 MB). Not in CI or cloud unless asked
@@ -61,6 +64,8 @@ Run from the repo root. Scripts prefer the Xcode toolchain when it is present.
 | Insight selection or progress | `./scripts/test.sh --all`, then Take and Mimic Compare previews |
 | Session or persistence | `./scripts/test.sh` plus a focused persistence test |
 | App UI or layout | `./scripts/render-previews.sh` on macOS. If you cannot run it, say the UI was not visually verified |
+| Anything under `Sources/` | `./scripts/build-ios.sh` too, since the iPhone app compiles it |
+| iPhone UI | Run it in the simulator, in light, dark and a large text size. Say what needs a real iPhone |
 | Live Mac UI | `docs/PEEKABOO.md` after a local build. Not a CI job |
 | Website | `node scripts/check-website.mjs` and `node scripts/build-website.mjs`. Not part of CI job `test`. See `docs/marketing-website.md` |
 | Release | `docs/RELEASE.md` |
@@ -71,10 +76,21 @@ Synthetic tests do not prove microphone, headphone, system-audio, or route behav
 
 - **Local-first:** No recording-upload path. Update checks and optional model downloads may use the network. The privacy line is “No account. No recording uploads. No analytics.” followed by that network sentence. Do not shorten it to “never uses the internet.”
 - **Not medical:** HNR and CPP are acoustic coaching signals. Do not diagnose, claim diaphragm proof, grade accents, or certify fluency. Report JSON must not contain `baseline`, `throat`, or `please`.
-- **Platform:** `Package.swift` and `Resources/Info.plist` target **macOS 26**. Do not lower that without an explicit product decision.
+- **Platform:** `Package.swift` and `Resources/Info.plist` target **macOS 26**, and `Package.swift` and the Xcode project target **iOS 26**. Do not lower either without an explicit product decision.
 - **Materials:** System chrome may use Liquid Glass (`.glass`, `.glassProminent`, `ControlGlass`). Content panels stay on `.desktopPanel` / `.studioCard` (regularMaterial). Honor Reduce Transparency and Reduce Motion through `Studio` / `StudioMotion`.
 - **Save gate:** Missing, empty, or near-silent audio fails before save, as does successful transcription with no recognized text or words. Rejected captures leave no library entry and no temporary audio. A missing `nemo-speech` binary is soft: valid audio still saves, with a notice.
 - **Identity:** The visible name is Ichido. Keep bundle id `com.gowtham.voicecoach`, `Application Support/VoiceCoach`, preference keys, and the Swift target names.
+
+## iPhone app
+
+- Shared code stays in `Sources/`. A screen that only makes sense on a phone goes in `ios/Ichido/`. Use `#if os(macOS)` for a small difference inside a shared view, and split the file when the difference is large.
+- `ios/Ichido.xcodeproj` compiles every file in `Sources/VoiceCoachApp/` except those in its **Mac-only files** list. When you add a Mac-only file there, add it to that list.
+- Platform names and calls that differ (`NSWorkspace`, pasteboard, "Mac" or "iPhone" in a sentence) go through `Support/Platform.swift` and `HostDevice`.
+- The tabs are Library, New and Profile. Screens push and have a Back button. Do not add sheets for the app's own steps.
+- The bundle id is `com.gowtham1729.ichido`. The library has the same format and folder name as on the Mac, inside the app's own container, and is kept out of iCloud backups. Libraries do not sync.
+- Not on iPhone: Mac audio capture, the menu bar, Parakeet, Sounds, and Words chat.
+- Run in Xcode uses the Release configuration, because audio analysis is about 60 times slower in Debug.
+- The simulator has no Apple transcription. Suggested phrases, transcripts and word timing need a real iPhone.
 
 ## Report contracts
 

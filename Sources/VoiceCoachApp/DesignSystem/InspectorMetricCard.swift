@@ -99,10 +99,14 @@ struct InspectorMetricRow: View {
 
   var body: some View {
     HStack(alignment: .center, spacing: 10) {
-      Label(metric.title, systemImage: metric.symbol)
-        .font(.callout)
-        .foregroundStyle(Studio.secondary)
-        .labelStyle(.titleAndIcon)
+      Label {
+        Text(metric.title)
+      } icon: {
+        Image(systemName: metric.symbol).frame(width: 20)
+      }
+      .font(.callout)
+      .foregroundStyle(Studio.secondary)
+      .labelStyle(.titleAndIcon)
       Spacer(minLength: 8)
       VStack(alignment: .trailing, spacing: 1) {
         HStack(alignment: .firstTextBaseline, spacing: 4) {

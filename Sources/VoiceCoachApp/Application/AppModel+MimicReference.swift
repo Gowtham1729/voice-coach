@@ -1,5 +1,4 @@
 import AVFoundation
-import AppKit
 import Foundation
 import VoiceCoachCore
 import VoiceCoachSession
@@ -209,7 +208,7 @@ extension AppModel {
           clearMimicReferenceCaptureMeters()
           if !(error is CancellationError) {
             let title = "Couldn’t set up the reference"
-            let fallback = "Couldn’t prepare this reference."
+            let fallback = "Ichido couldn’t read the audio. Try another clip."
             if fromMenuBar {
               presentCaptureError(title: title, error: error, fallback: fallback)
             } else {

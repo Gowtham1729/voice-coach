@@ -217,7 +217,7 @@ struct ContentView: View {
   @ToolbarContentBuilder
   private var workspaceToolbar: some ToolbarContent {
     ToolbarItemGroup {
-      Button(action: model.startHomeRecording) {
+      Button(action: { model.startHomeRecording() }) {
         Label("New practice", systemImage: "record.circle")
       }
       .help("Record a new practice (⌘N)")

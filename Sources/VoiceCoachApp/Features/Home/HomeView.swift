@@ -106,7 +106,7 @@ struct HomeView: View {
     .studioGlassButton()
     .disabled(isCapturing)
 
-    Button(action: model.startHomeRecording) {
+    Button(action: { model.startHomeRecording() }) {
       Label(recordTitle, systemImage: model.isRecording ? "stop.fill" : "record.circle")
         .fixedSize()
     }

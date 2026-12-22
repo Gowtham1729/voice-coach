@@ -10,15 +10,26 @@ struct TakeTranscriptPane: View {
   let reduceMotion: Bool
   let onSelectWord: (Int, TranscriptWord) -> Void
 
-  private let maxHeight: CGFloat = 220
+  #if os(macOS)
+    private let maxHeight: CGFloat = 220
+  #endif
 
   var body: some View {
     // Short transcripts take only the room they need; long ones scroll.
-    ViewThatFits(in: .vertical) {
-      text
-      ScrollView { text }
+    // On iPhone the whole page scrolls instead.
+    Group {
+      #if os(macOS)
+        ViewThatFits(in: .vertical) {
+          text
+          ScrollView { text }
+        }
+        .frame(maxHeight: maxHeight, alignment: .topLeading)
+      #else
+        text
+      #endif
     }
-    .frame(maxWidth: .infinity, maxHeight: maxHeight, alignment: .topLeading)
+    .frame(maxWidth: .infinity, alignment: .topLeading)
+    .accessibilityElement(children: .contain)
     .accessibilityLabel("Transcript")
   }
 

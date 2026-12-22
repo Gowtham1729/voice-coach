@@ -204,7 +204,7 @@ struct CoachingPlanTests {
     let plan = CoachingPlanner.mimic(reference: reference, attempt: attempt)
 
     #expect(plan.signals.isEmpty)
-    #expect(plan.notice == "Not enough of your words matched the reference to compare.")
+    #expect(plan.notice == nil)
   }
 
   @Test("Close Mimic matches are maintained, not corrected in the wrong direction")

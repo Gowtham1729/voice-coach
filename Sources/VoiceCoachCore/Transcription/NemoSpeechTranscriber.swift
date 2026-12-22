@@ -20,7 +20,7 @@ public enum TranscriptionError: LocalizedError, Sendable {
       return detail
     case .systemLocaleUnsupported(let identifier):
       return
-        "Apple speech transcription doesn’t support \(TranscriptionLanguagePreference.displayName(for: identifier)) on this Mac. Choose a supported speech language in Ichido Settings → Transcription."
+        "Apple speech transcription doesn’t support \(TranscriptionLanguagePreference.displayName(for: identifier)) on this \(HostDevice.name). Choose a supported speech language in Ichido Settings → Transcription."
     case .modelLanguageUnsupported(let identifier):
       return
         "This Parakeet model doesn’t support \(TranscriptionLanguagePreference.displayName(for: identifier)). Choose Apple in Settings → Transcription."
@@ -70,84 +70,88 @@ public struct NemoSpeechTranscriber: Sendable {
   }
 
   public func transcribe(url: URL) throws -> TranscriptionResult {
-    guard let executable = executableURL ?? Self.findExecutable() else {
-      throw TranscriptionError.runtimeUnavailable
-    }
+    #if os(iOS)
+      throw TranscriptionError.runtimeUnavailable  // Parakeet is a Mac command line tool.
+    #else
+      guard let executable = executableURL ?? Self.findExecutable() else {
+        throw TranscriptionError.runtimeUnavailable
+      }
 
-    let fileManager = FileManager.default
-    let outputDirectory = fileManager.temporaryDirectory
-      .appendingPathComponent("voice-coach-transcription-\(UUID().uuidString)", isDirectory: true)
-    do {
-      try fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: false)
-    } catch {
-      throw TranscriptionError.launchFailed(error.localizedDescription)
-    }
-    defer { try? fileManager.removeItem(at: outputDirectory) }
+      let fileManager = FileManager.default
+      let outputDirectory = fileManager.temporaryDirectory
+        .appendingPathComponent("voice-coach-transcription-\(UUID().uuidString)", isDirectory: true)
+      do {
+        try fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: false)
+      } catch {
+        throw TranscriptionError.launchFailed(error.localizedDescription)
+      }
+      defer { try? fileManager.removeItem(at: outputDirectory) }
 
-    let stdoutURL = outputDirectory.appendingPathComponent("stdout.json")
-    let stderrURL = outputDirectory.appendingPathComponent("stderr.txt")
-    guard fileManager.createFile(atPath: stdoutURL.path, contents: nil),
-      fileManager.createFile(atPath: stderrURL.path, contents: nil)
-    else { throw TranscriptionError.launchFailed("Could not create temporary output files.") }
+      let stdoutURL = outputDirectory.appendingPathComponent("stdout.json")
+      let stderrURL = outputDirectory.appendingPathComponent("stderr.txt")
+      guard fileManager.createFile(atPath: stdoutURL.path, contents: nil),
+        fileManager.createFile(atPath: stderrURL.path, contents: nil)
+      else { throw TranscriptionError.launchFailed("Could not create temporary output files.") }
 
-    let stdout: FileHandle
-    let stderr: FileHandle
-    do {
-      stdout = try FileHandle(forWritingTo: stdoutURL)
-      stderr = try FileHandle(forWritingTo: stderrURL)
-    } catch {
-      throw TranscriptionError.launchFailed(error.localizedDescription)
-    }
-    defer {
-      try? stdout.close()
-      try? stderr.close()
-    }
+      let stdout: FileHandle
+      let stderr: FileHandle
+      do {
+        stdout = try FileHandle(forWritingTo: stdoutURL)
+        stderr = try FileHandle(forWritingTo: stderrURL)
+      } catch {
+        throw TranscriptionError.launchFailed(error.localizedDescription)
+      }
+      defer {
+        try? stdout.close()
+        try? stderr.close()
+      }
 
-    let process = Process()
-    process.executableURL = executable
-    process.arguments = [
-      "--quiet",
-      "transcribe",
-      url.path,
-      "--model", modelIdentifier,
-      "--json",
-    ]
-    process.standardOutput = stdout
-    process.standardError = stderr
+      let process = Process()
+      process.executableURL = executable
+      process.arguments = [
+        "--quiet",
+        "transcribe",
+        url.path,
+        "--model", modelIdentifier,
+        "--json",
+      ]
+      process.standardOutput = stdout
+      process.standardError = stderr
 
-    do {
-      try process.run()
-    } catch {
-      throw TranscriptionError.launchFailed(error.localizedDescription)
-    }
+      do {
+        try process.run()
+      } catch {
+        throw TranscriptionError.launchFailed(error.localizedDescription)
+      }
 
-    // A hung runtime would otherwise leave the take on "Analyzing…" forever.
-    let startedAt = Date()
-    let watchdog = DispatchWorkItem { [process] in
-      if process.isRunning { process.terminate() }
-    }
-    DispatchQueue.global(qos: .utility).asyncAfter(
-      deadline: .now() + timeout, execute: watchdog)
-    process.waitUntilExit()
-    watchdog.cancel()
-    let timedOut =
-      process.terminationReason == .uncaughtSignal
-      && Date().timeIntervalSince(startedAt) >= timeout
+      // A hung runtime would otherwise leave the take on "Analyzing…" forever.
+      let startedAt = Date()
+      let watchdog = DispatchWorkItem { [process] in
+        if process.isRunning { process.terminate() }
+      }
+      DispatchQueue.global(qos: .utility).asyncAfter(
+        deadline: .now() + timeout, execute: watchdog)
+      process.waitUntilExit()
+      watchdog.cancel()
+      let timedOut =
+        process.terminationReason == .uncaughtSignal
+        && Date().timeIntervalSince(startedAt) >= timeout
 
-    if timedOut {
-      throw TranscriptionError.recognitionFailed(
-        "nemo-speech did not finish within \(Int(timeout)) seconds.")
-    }
-    let output = (try? Data(contentsOf: stdoutURL)) ?? Data()
-    if process.terminationStatus != 0 {
-      let diagnostics = ((try? String(contentsOf: stderrURL, encoding: .utf8)) ?? "")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-      throw TranscriptionError.recognitionFailed(
-        diagnostics.isEmpty
-          ? "nemo-speech exited with status \(process.terminationStatus)." : diagnostics
-      )
-    }
-    return try Self.parseOutput(output)
+      if timedOut {
+        throw TranscriptionError.recognitionFailed(
+          "nemo-speech did not finish within \(Int(timeout)) seconds.")
+      }
+      let output = (try? Data(contentsOf: stdoutURL)) ?? Data()
+      if process.terminationStatus != 0 {
+        let diagnostics = ((try? String(contentsOf: stderrURL, encoding: .utf8)) ?? "")
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+        throw TranscriptionError.recognitionFailed(
+          diagnostics.isEmpty
+            ? "nemo-speech exited with status \(process.terminationStatus)." : diagnostics
+        )
+      }
+      return try Self.parseOutput(output)
+    #endif
   }
 
   public static func findExecutable(

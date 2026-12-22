@@ -114,12 +114,14 @@ extension MimicComparisonView {
       .accessibilityHidden(true)
   }
 
-  var chartCaption: String {
+  var chartCaption: Text {
     switch metric {
-    case .pitch: "Relative pitch · semitones by matched words"
+    case .pitch: Text("Relative pitch · semitones by matched words")
     case .timing:
-      "Word length · ⏸ marks a word whose pause before it differs"
-    case .emphasis: "Relative word energy · dB"
+      Text(
+        "Word length · \(Image(systemName: "pause.circle.fill")) marks a word whose pause before it differs"
+      )
+    case .emphasis: Text("Relative word energy · dB")
     }
   }
 
@@ -178,11 +180,18 @@ extension MimicComparisonView {
     _ label: String, transcription: TranscriptionResult?, color: Color,
     source: MimicPlaybackSource
   ) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 18) {
+    #if os(macOS)
+      let layout = AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 18))
+      let labelWidth: CGFloat? = 78
+    #else
+      let layout = AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+      let labelWidth: CGFloat? = nil
+    #endif
+    return layout {
       Text(label)
         .font(.caption.weight(.semibold))
         .foregroundStyle(color)
-        .frame(width: 78, alignment: .leading)
+        .frame(width: labelWidth, alignment: .leading)
       if let transcription {
         MimicTranscriptText(
           transcription: transcription,

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import VoiceCoachCore
 import VoiceCoachSession
@@ -134,16 +133,17 @@ extension AppModel {
   }
 
   private func presentImportPanel(sessionID: UUID?) {
-    let panel = NSOpenPanel()
-    panel.title = "Import Audio or Video"
-    panel.message = "Imports as a local audio file."
-    panel.prompt = "Import"
-    panel.allowedContentTypes = AudioImportService.allowedContentTypes
-    panel.allowsMultipleSelection = false
-    panel.canChooseDirectories = false
-    panel.canChooseFiles = true
-    guard panel.runModal() == .OK, let sourceURL = panel.url else { return }
+    #if os(macOS)
+      guard
+        let sourceURL = Platform.chooseMedia(
+          title: "Import Audio or Video", message: "Imports as a local audio file.",
+          prompt: "Import")
+      else { return }
+      importTake(from: sourceURL, sessionID: sessionID)
+    #endif
+  }
 
+  private func importTake(from sourceURL: URL, sessionID: UUID?) {
     let targetID: UUID
     if let sessionID {
       targetID = sessionID

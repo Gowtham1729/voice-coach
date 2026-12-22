@@ -26,20 +26,32 @@ struct StudioScroll<Content: View>: View {
   }
 }
 
+/// `referenceSeries` is the reference in every comparison: neutral grey, so it never reads as a
+/// second blue next to your take in the accent colour.
 enum Studio {
   // Computed so semantic colors re-resolve when the Mac appearance changes.
   // `static let` would keep the first light or dark value for the whole process.
-  static var background: Color { Color(nsColor: .windowBackgroundColor) }
-  static var sidebar: Color { Color(nsColor: .underPageBackgroundColor) }
-  static var inspector: Color { Color(nsColor: .windowBackgroundColor) }
-  static var surface: Color { Color(nsColor: .controlBackgroundColor) }
+  #if os(macOS)
+    static var background: Color { Color(nsColor: .windowBackgroundColor) }
+    static var sidebar: Color { Color(nsColor: .underPageBackgroundColor) }
+    static var inspector: Color { Color(nsColor: .windowBackgroundColor) }
+    static var surface: Color { Color(nsColor: .controlBackgroundColor) }
+    static var referenceSeries: Color { Color(nsColor: .secondaryLabelColor) }
+    static let solidPanels = false
+    static let pagePadding: CGFloat = 20
+  #else
+    // The same charcoal and white as the Mac app, from the iPhone asset catalog.
+    static var background: Color { Color("StudioBackground") }
+    static var surface: Color { Color("StudioCard") }
+    static var referenceSeries: Color { Color(uiColor: .secondaryLabel) }
+    /// Panels scroll over a plain page on iPhone, so a material has nothing to blur.
+    static let solidPanels = true
+    static let pagePadding: CGFloat = 16
+  #endif
   static var ink: Color { .primary }
   static var secondary: Color { .secondary }
   static var accent: Color { .accentColor }
   static var line: Color { Color.primary.opacity(0.10) }
-  /// The reference in every comparison: neutral grey, so it never reads as a second blue
-  /// next to your take in the accent colour.
-  static var referenceSeries: Color { Color(nsColor: .secondaryLabelColor) }
 }
 
 enum StudioMotion {
@@ -133,7 +145,12 @@ struct StudioQuietIconButton: View {
       Image(systemName: confirmed ? "checkmark" : systemImage)
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(hovering || confirmed ? Studio.ink : Studio.secondary)
-        .frame(width: 26, height: 26)
+        #if os(macOS)
+          .frame(width: 26, height: 26)
+        #else
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
+        #endif
         .background {
           RoundedRectangle(cornerRadius: 6, style: .continuous)
             .fill(hovering ? Studio.line.opacity(1.2) : Color.clear)
@@ -223,7 +240,12 @@ private struct OpaqueControlChrome: ViewModifier {
 struct SectionEyebrow: View {
   let text: String
   var body: some View {
-    Text(text.uppercased()).font(.system(size: 10, weight: .semibold))
+    Text(text.uppercased())
+      #if os(macOS)
+        .font(.system(size: 10, weight: .semibold))
+      #else
+        .font(.caption.weight(.semibold))
+      #endif
       .tracking(2).foregroundStyle(Studio.secondary)
   }
 }

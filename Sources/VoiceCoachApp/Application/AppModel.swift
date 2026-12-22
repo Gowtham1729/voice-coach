@@ -132,6 +132,8 @@ final class AppModel: ObservableObject {
   var mimicAlong = false
   var pendingCaptureIsNewSession = false
   var pendingImportSourceURL: URL?
+  /// The written line a new practice is being recorded for.
+  var pendingPrompt: String?
   /// Set when the library index could not be read. Saving then would overwrite it.
   var libraryLoadFailed = false
   /// Shortest take the save gate keeps. Shorter captures are discarded.
@@ -185,6 +187,9 @@ final class AppModel: ObservableObject {
       self.toastMessage = "Recording interrupted. Saving…"
       self.stopRecording()
     }
+    #if os(iOS)
+      (recorder as? AudioRecorder)?.onPlaybackInterrupted = { [weak self] in self?.stopPlayback() }
+    #endif
     systemAudioCapture.onCaptureInterrupted = { [weak self] in
       Task { @MainActor in
         guard let self, self.isCapturingMimicReference else { return }
