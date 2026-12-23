@@ -59,7 +59,7 @@ The optional Understand step introduces **Words**. **Your private speaking room.
 
 ### On iPhone
 
-The iPhone app uses the same words. Say **iPhone** where the Mac app says Mac. The tabs are **Library**, **New** and **Profile**. The iPhone app is not released, so do not mention it on the website.
+The iPhone app uses the same words. Say **iPhone** where the Mac app says Mac. The main screens are **Library**, **New practice**, **Practice**, **Takes**, **Playback**, **Charts** and **Settings**. The way a take starts is its **Mode**: **Direct**, **Listen & Repeat** or **Speak Along**. The iPhone app is not released, so do not mention it on the website.
 
 ## Interface writing
 

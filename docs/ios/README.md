@@ -4,6 +4,7 @@ The iPhone app in `ios/` is the Mac app's code with phone screens. For how it is
 
 - [decisions.md](decisions.md): what was decided and why. The newest rows win.
 - [open-questions.md](open-questions.md): what still needs a test on a real phone.
+- [pass-1-acceptance.csv](pass-1-acceptance.csv): the 25 checks of the Pass 1 redesign and what was seen in each.
 - [research/](research/README.md): the research reports and their [synthesis](research/synthesis.md).
 - [product/](product/): the brief, requirements and design review for the first iPhone app. That app was a separate design, and this one replaced it on 2026-12-22. Keep them for the ideas on pronunciation feedback. Do not build from their screens or flows.
 
