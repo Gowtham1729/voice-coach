@@ -81,6 +81,7 @@ public struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
   public var mimicAttemptStyles: [UUID: MimicStyle]?
   public var transcriptionLocaleIdentifier: String?
   public var archived: Bool
+  public var state: PracticeState?
 
   public init(
     id: UUID = UUID(),
@@ -95,7 +96,8 @@ public struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
     mimicStyle: MimicStyle? = nil,
     mimicAttemptStyles: [UUID: MimicStyle]? = nil,
     transcriptionLocaleIdentifier: String? = nil,
-    archived: Bool = false
+    archived: Bool = false,
+    state: PracticeState? = nil
   ) {
     self.id = id
     self.name = name
@@ -110,6 +112,7 @@ public struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
     self.mimicAttemptStyles = mimicAttemptStyles
     self.transcriptionLocaleIdentifier = transcriptionLocaleIdentifier
     self.archived = archived
+    self.state = state
   }
 
   public var latestTake: PracticeSession? { takes.last }
@@ -175,6 +178,7 @@ public struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
   enum CodingKeys: String, CodingKey {
     case id, name, createdAt, updatedAt, mode, prompt, keepsRecordings, takes
     case mimicReference, mimicStyle, mimicAttemptStyles, archived, transcriptionLocaleIdentifier
+    case state
   }
 
   public init(from decoder: Decoder) throws {
@@ -194,6 +198,7 @@ public struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
     transcriptionLocaleIdentifier = try container.decodeIfPresent(
       String.self, forKey: .transcriptionLocaleIdentifier)
     archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+    state = try container.decodeIfPresent(PracticeState.self, forKey: .state)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -212,6 +217,7 @@ public struct CoachingSession: Codable, Identifiable, Equatable, Sendable {
     try container.encodeIfPresent(
       transcriptionLocaleIdentifier, forKey: .transcriptionLocaleIdentifier)
     if archived { try container.encode(true, forKey: .archived) }
+    try container.encodeIfPresent(state, forKey: .state)
   }
 }
 
