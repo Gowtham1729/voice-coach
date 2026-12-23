@@ -278,7 +278,11 @@ extension AppModel {
     let previousSessionID = selectedSessionID
     let previousTakeID = selectedTakeID
     let previousDestination = destination
+    #if os(iOS)
+      sessions[sessionIndex].assignTakeNumbers()
+    #endif
     let removed = sessions[sessionIndex].takes.remove(at: takeIndex)
+    sessions[sessionIndex].forgetTake(takeID)
     sessions[sessionIndex].mimicAttemptStyles?.removeValue(forKey: takeID)
     let remainingCount = sessions[sessionIndex].takes.count
     let removesSession = !sessions[sessionIndex].isMimic && remainingCount == 0
