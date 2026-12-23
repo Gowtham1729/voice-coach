@@ -6,7 +6,7 @@ A **Notarize** `workflow_dispatch` runs that same sign, staple, and appcast path
 
 ## Soft gate
 
-Treat CI job `test` as a release gate: wait for green before merging to `main` and before cutting a release. Peekaboo stays a live Mac check after CI, not an Actions job.
+CI checks only the iPhone app and the shared code. Before a Mac release, run the Mac checks below yourself. Peekaboo stays a live Mac check after CI, not an Actions job.
 
 ## Versioning
 
@@ -20,7 +20,7 @@ Bump **both** plist keys in a PR **before** tagging. Merge that PR, then tag the
 
 Before tagging:
 
-1. CI job **`test`** on `main` (or the release PR) is green. That job runs `./scripts/test.sh --all` and `./scripts/build-app.sh`.
+1. `./scripts/test.sh --all`, `./scripts/build-app.sh` and `./scripts/check-release-hooks.sh` pass on a Mac. CI does not run them.
 2. The CI `Build app` step packs `build/Ichido.app` with an ad-hoc signature so the bundle still builds. That check is not the public download. Tag releases sign with Developer ID instead.
 
 Do not ship from a red `test` run. `render-previews` and Peekaboo are not CI; run them locally when the release includes UI/layout changes. The tag workflow re-runs the tests, then signs, notarizes, and zips.
@@ -43,7 +43,7 @@ ditto -c -k --sequesterRsrc --keepParent \
 
 To exercise signing, notarization, and the appcast without publishing a GitHub Release, use **Actions → Notarize → Run workflow** and leave **publish** off. The stapled zip and appcast are workflow artifacts. **Release** runs only on a pushed `v*` tag, and that is what publishes.
 
-`./scripts/build-app.sh` with no arguments is an ad-hoc bundle for CI and local development. It is not a release artifact. Tag releases pass `--developer-id` with the identity read from the imported certificate.
+`./scripts/build-app.sh` with no arguments is an ad-hoc bundle for local development. It is not a release artifact. Tag releases pass `--developer-id` with the identity read from the imported certificate.
 
 Artifact name is exact: `Ichido-X.Y.Z-macOS.zip` (hyphens, no spaces, `macOS` suffix).
 

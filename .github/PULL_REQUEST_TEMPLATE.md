@@ -4,7 +4,7 @@
 
 ## Checklist
 
-- [ ] CI job `test` is green (`./scripts/test.sh --all` + `./scripts/build-app.sh` on `macos-26`)
+- [ ] CI jobs `shared` and `ios` are green
 - [ ] User-facing copy follows `docs/brand/messaging.md` (practice, take, reference, With reference, Words, Listen & Repeat, Speak Along)
 - [ ] Website: `node scripts/check-website.mjs` and `node scripts/build-website.mjs` when `website/` changes (not part of CI). A website-only pull request does not need Peekaboo or `./scripts/render-previews.sh`
 - [ ] App UI changes: live Peekaboo on a Mac after green CI, using `docs/PEEKABOO.md` (not an Actions job)

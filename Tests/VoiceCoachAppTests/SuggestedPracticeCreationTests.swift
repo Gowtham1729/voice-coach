@@ -4,7 +4,12 @@ import Testing
 import VoiceCoachCore
 import VoiceCoachSession
 
-@testable import VoiceCoachApp
+
+#if os(iOS)
+  @testable import Ichido
+#else
+  @testable import VoiceCoachApp
+#endif
 
 @Suite("Suggested practice creation")
 @MainActor
@@ -482,7 +487,7 @@ struct SuggestedPracticeCreationTests {
               TranscriptWord(word: "phrase.", start: 6.6, end: 7.2),
             ]), localeIdentifier: "en_GB", engine: .system))
     let dependencies = AppDependencies(
-      recorder: AudioRecorder(), systemAudioCapture: SystemAudioCapture(), sessionStore: store,
+      recorder: AudioRecorder(), systemAudioCapture: TestSystemAudioCapture(), sessionStore: store,
       sessionChatResponder: LocalSessionChatResponder(),
       transcribe: { _, _, _ in
         if let transcriptionError { throw transcriptionError }

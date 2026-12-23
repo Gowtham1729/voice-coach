@@ -4,7 +4,12 @@ import Testing
 import VoiceCoachCore
 import VoiceCoachSession
 
-@testable import VoiceCoachApp
+
+#if os(iOS)
+  @testable import Ichido
+#else
+  @testable import VoiceCoachApp
+#endif
 
 private let helloThereOutcome = TranscriptionOutcome(
   result: TranscriptionResult(
@@ -114,8 +119,11 @@ struct RecordingCreationTests {
 
     #expect(model.sessions.count == 1)
     #expect(model.sessions.first?.takes.first?.transcription == nil)
-    #expect(model.errorTitle == "Transcription failed")
-    #expect(model.errorMessage?.contains("Your audio was saved.") == true)
+    #if os(macOS)
+      // The iPhone says so on the take instead.
+      #expect(model.errorTitle == "Transcription failed")
+      #expect(model.errorMessage?.contains("Your audio was saved.") == true)
+    #endif
     #expect(FileManager.default.fileExists(atPath: url.path))
     #expect(try AVAudioFile(forReading: url).length > 0)
     #expect(try model.store.load().first?.takes.first?.id == takeID)
@@ -487,7 +495,7 @@ struct RecordingCreationTests {
       }
   ) throws -> AppModel {
     let dependencies = AppDependencies(
-      recorder: AudioRecorder(), systemAudioCapture: SystemAudioCapture(),
+      recorder: AudioRecorder(), systemAudioCapture: TestSystemAudioCapture(),
       sessionStore: try SessionStore(rootURL: root),
       sessionChatResponder: LocalSessionChatResponder(),
       transcribe: transcribe)

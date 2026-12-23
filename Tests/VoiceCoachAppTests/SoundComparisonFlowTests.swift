@@ -3,7 +3,12 @@ import Testing
 import VoiceCoachCore
 import VoiceCoachSession
 
-@testable import VoiceCoachApp
+
+#if os(iOS)
+  @testable import Ichido
+#else
+  @testable import VoiceCoachApp
+#endif
 
 private actor FakeSoundComparison: SoundComparing {
   var referenceCalls = 0
@@ -165,7 +170,7 @@ struct SoundComparisonFlowTests {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
       "sound-flow-\(UUID())")
     let dependencies = AppDependencies(
-      recorder: AudioRecorder(), systemAudioCapture: SystemAudioCapture(),
+      recorder: AudioRecorder(), systemAudioCapture: TestSystemAudioCapture(),
       sessionStore: try SessionStore(rootURL: root),
       sessionChatResponder: LocalSessionChatResponder(), soundComparison: service)
     let model = AppModel(loadPersistedData: false, dependencies: dependencies)

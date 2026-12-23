@@ -40,10 +40,11 @@ Run from the repo root. Scripts prefer the Xcode toolchain when it is present.
 ```sh
 ./scripts/test.sh --self-test     # DSP + report JSON, after Core/report/transcription changes
 ./scripts/test.sh                 # Core + Session unit tests
-./scripts/test.sh --all           # What CI job `test` runs before `build-app.sh`
+./scripts/test.sh --all           # Every test on the Mac, plus SelfTest. Not in CI
 ./script/build_and_run.sh         # Dev app. Flags: --debug --logs --telemetry --verify
-./scripts/build-ios.sh            # iPhone app for the simulator, unsigned. CI job `ios`
-./scripts/build-app.sh            # CI and local bundle; ad-hoc unless --developer-id
+./scripts/test-ios.sh             # iPhone app and every test in a temporary simulator. CI job `ios`
+./scripts/build-ios.sh            # iPhone app for the simulator, unsigned, without tests
+./scripts/build-app.sh            # Local bundle; ad-hoc unless --developer-id
 ./scripts/render-previews.sh      # SelfTest + DEBUG layout PNGs in build/previews
 ./scripts/setup-transcription.sh  # Optional local ASR (~714 MB). Not in CI or cloud unless asked
 ./scripts/setup-sound-comparison.sh [lite|full|all]  # Optional Sound comparison engines (126 / 519 MB). Needs uv. Not in CI
@@ -64,10 +65,10 @@ Run from the repo root. Scripts prefer the Xcode toolchain when it is present.
 | Insight selection or progress | `./scripts/test.sh --all`, then Take and Mimic Compare previews |
 | Session or persistence | `./scripts/test.sh` plus a focused persistence test |
 | App UI or layout | `./scripts/render-previews.sh` on macOS. If you cannot run it, say the UI was not visually verified |
-| Anything under `Sources/` | `./scripts/build-ios.sh` too, since the iPhone app compiles it |
+| Anything under `Sources/` | `./scripts/test-ios.sh` too, since the iPhone app compiles it. CI does not build the Mac app |
 | iPhone UI | Run it in the simulator, in light, dark and a large text size. Say what needs a real iPhone |
 | Live Mac UI | `docs/PEEKABOO.md` after a local build. Not a CI job |
-| Website | `node scripts/check-website.mjs` and `node scripts/build-website.mjs`. Not part of CI job `test`. See `docs/marketing-website.md` |
+| Website | `node scripts/check-website.mjs` and `node scripts/build-website.mjs`. Not part of CI. See `docs/marketing-website.md` |
 | Release | `docs/RELEASE.md` |
 
 Synthetic tests do not prove microphone, headphone, system-audio, or route behavior. Smoke-test those on a Mac when audio routing changes.
