@@ -122,6 +122,26 @@ struct RecordingCreationTests {
     #expect(!model.isAnalyzing)
   }
 
+  @Test("A new take is saved without its silent start and end; an import is untouched")
+  func trimsRecordedTake() async throws {
+    for (source, expected) in [(TakeSource.recorded, 1.5), (.importedAudio, 5.0)] {
+      let root = temporaryRoot()
+      defer { try? FileManager.default.removeItem(at: root) }
+      let model = try makeModel(root: root)
+      let (url, takeID) = try prepareAudio(model)
+      try writeAudio(to: url, amplitude: 0.3, silenceAround: 2)
+
+      await model.analyze(url: url, takeID: takeID, source: source).value
+
+      let take = try #require(try model.store.load().first?.takes.first)
+      #expect(abs(take.result.metrics.duration - expected) < 0.05)
+      let folder = url.deletingLastPathComponent()
+      let audio = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        .filter { $0.hasSuffix(".wav") }
+      #expect(audio == [url.lastPathComponent])
+    }
+  }
+
   @Test("Quiet audio with recognized text saves normally")
   func validAudio() async throws {
     let root = temporaryRoot()
@@ -488,7 +508,8 @@ struct RecordingCreationTests {
   }
 
   private func writeAudio(
-    to url: URL, amplitude: Float, frameCount: AVAudioFrameCount = 16_000
+    to url: URL, amplitude: Float, frameCount: AVAudioFrameCount = 16_000,
+    silenceAround seconds: Double = 0
   ) throws {
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
     let file = try AVAudioFile(forWriting: url, settings: format.settings)
@@ -499,7 +520,12 @@ struct RecordingCreationTests {
     for index in 0..<Int(frameCount) {
       channel[index] = amplitude * Float(sin(2 * .pi * 160 * Double(index) / 16_000))
     }
+    let silence = try #require(
+      AVAudioPCMBuffer(pcmFormat: format, frameCapacity: max(1, AVAudioFrameCount(seconds * 16_000))))
+    silence.frameLength = AVAudioFrameCount(seconds * 16_000)
+    if seconds > 0 { try file.write(from: silence) }
     try file.write(from: buffer)
+    if seconds > 0 { try file.write(from: silence) }
   }
 
   private func expectRejected(_ model: AppModel, root: URL, url: URL, title: String) throws {

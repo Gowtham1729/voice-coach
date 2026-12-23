@@ -259,6 +259,7 @@ struct MimicComparePlaybackRow: View {
         .padding(.vertical, 6)
       #else
         .lineLimit(1)
+        .minimumScaleFactor(0.8)
         .frame(minHeight: 38)
       #endif
       .contentShape(Rectangle())
@@ -271,7 +272,7 @@ struct MimicComparePlaybackRow: View {
           in: RoundedRectangle(cornerRadius: 5))
     } else {
       Button {
-        selectListenMode(source)
+        model.switchMimicPlayback(to: source, comparison: comparison)
       } label: {
         label
       }
@@ -281,15 +282,6 @@ struct MimicComparePlaybackRow: View {
         selected ? Studio.accent.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 5)
       )
       .help(source.help)
-    }
-  }
-
-  private func selectListenMode(_ source: MimicPlaybackSource) {
-    switch source {
-    case .reference:
-      model.playMimicReference()
-    case .attempt:
-      model.playMimicAttempt()
     }
   }
 

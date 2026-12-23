@@ -129,32 +129,19 @@ private struct SettingsScreen: View {
 private struct HowItWorks: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 28) {
-      row(
+      ExplainerRow(
         "waveform.path", "Pick something to say",
         "Use a clip of someone you want to sound like, or your own words. That is a practice.")
-      row(
+      ExplainerRow(
         "mic.fill", "Listen, then record",
         "Hear the clip, then say it yourself. Each recording is a take. Record as many as you like."
       )
-      row(
+      ExplainerRow(
         "chart.xyaxis.line", "See the difference",
         "Compare your pitch, timing and emphasis with the clip, get one thing to try, and go again."
       )
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-  }
-
-  private func row(_ symbol: String, _ title: String, _ text: String) -> some View {
-    HStack(alignment: .top, spacing: 16) {
-      Image(systemName: symbol).font(.title).foregroundStyle(Studio.accent)
-        .frame(width: 44).accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(title).font(.headline)
-        Text(text).font(.subheadline).foregroundStyle(Studio.secondary)
-      }
-      .fixedSize(horizontal: false, vertical: true)
-    }
-    .accessibilityElement(children: .combine)
   }
 }
 

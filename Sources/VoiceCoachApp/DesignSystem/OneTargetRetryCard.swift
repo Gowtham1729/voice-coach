@@ -88,18 +88,20 @@ struct OneTargetRetryCard: View {
 
           if hasCue {
             if isReference, let focus {
-              HStack(spacing: 8) {
+              WrappingRow(spacing: 8) {
                 if let spans = evaluation?.neutralReplaySpans {
                   if session.takes.contains(where: { $0.id == spans.previousTakeID }) {
                     if let previous = spans.previous {
-                      Button(OneTargetRetryStrings.previousTake) {
+                      Button {
                         model.playPreviousFocusSegment(
                           takeID: spans.previousTakeID, range: previous)
+                      } label: {
+                        playLabel(OneTargetRetryStrings.previousTake)
                       }
                       .buttonStyle(.bordered)
                       .disabled(model.isRecording || model.isAnalyzing)
                     } else {
-                      Button(OneTargetRetryStrings.previousTake) {}
+                      Button {} label: { playLabel(OneTargetRetryStrings.previousTake) }
                         .buttonStyle(.bordered)
                         .disabled(true)
                     }
@@ -108,7 +110,7 @@ struct OneTargetRetryCard: View {
                     replayChip(OneTargetRetryStrings.thisTake, word: focus.word,
                       source: .attempt, span: current, focusWordRange: current)
                   } else {
-                    Button(OneTargetRetryStrings.thisTake) {}
+                    Button {} label: { playLabel(OneTargetRetryStrings.thisTake) }
                       .buttonStyle(.bordered)
                       .disabled(true)
                   }
@@ -127,6 +129,9 @@ struct OneTargetRetryCard: View {
                       ?? focus.referenceRange)
                 }
               }
+              #if os(iOS)
+                .font(.subheadline)
+              #endif
             } else if let pause = plan.plainTakeCue {
               Button("Play") {
                 model.playFocusSegment(
@@ -139,40 +144,65 @@ struct OneTargetRetryCard: View {
             }
           }
 
-          HStack(spacing: 16) {
-            if isReference && hasCue && evaluation?.verdict != .closeEnough {
-              Button(OneTargetRetryStrings.tryAgain) {
-                model.tryAgain(take: take, in: session)
-              }
-              .studioGlassButton(prominent: true)
-              .disabled(model.isRecording || model.isAnalyzing || model.isPlaying)
-            } else if isReference {
-              Button(OneTargetRetryStrings.replayBoth) { model.replayBoth() }
-                .studioGlassButton(prominent: true)
-                .disabled(model.isRecording || model.isAnalyzing)
-            } else if !hasCue {
-              Button(OneTargetRetryStrings.addReference) {
-                model.useCurrentRecordingAsMimicReference()
-              }
-              .buttonStyle(.bordered)
-              .disabled(model.isRecording || model.isAnalyzing)
+          #if os(macOS)
+            HStack(spacing: 16) {
+              mainButton(hasCue: hasCue, verdict: evaluation?.verdict)
+              dismissButtons(hasCue: hasCue, verdict: evaluation?.verdict)
             }
-
-            if hasCue && evaluation?.verdict != .closeEnough {
-              Button(OneTargetRetryStrings.skip) { model.skipRetryCard(for: take.id) }
-                .buttonStyle(.bordered)
-              Button(OneTargetRetryStrings.thatWasOnPurpose) {
-                model.dismissRetryCard(for: take.id)
-              }
-              .buttonStyle(.bordered)
+          #else
+            // The main action fills the card, so the others never squeeze it.
+            mainButton(hasCue: hasCue, verdict: evaluation?.verdict)
+              .buttonSizing(.flexible)
+              .controlSize(.large)
+            WrappingRow(spacing: 8) {
+              dismissButtons(hasCue: hasCue, verdict: evaluation?.verdict)
             }
-          }
+            .font(.subheadline)
+          #endif
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .studioCard()
       }
     }
+  }
+
+  @ViewBuilder
+  private func mainButton(hasCue: Bool, verdict: RetryVerdict?) -> some View {
+    if isReference && hasCue && verdict != .closeEnough {
+      Button(OneTargetRetryStrings.tryAgain) {
+        model.tryAgain(take: take, in: session)
+      }
+      .studioGlassButton(prominent: true)
+      .disabled(model.isRecording || model.isAnalyzing || model.isPlaying)
+    } else if isReference {
+      Button(OneTargetRetryStrings.replayBoth) { model.replayBoth() }
+        .studioGlassButton(prominent: true)
+        .disabled(model.isRecording || model.isAnalyzing)
+    } else if !hasCue {
+      Button(OneTargetRetryStrings.addReference) {
+        model.useCurrentRecordingAsMimicReference()
+      }
+      .buttonStyle(.bordered)
+      .disabled(model.isRecording || model.isAnalyzing)
+    }
+  }
+
+  @ViewBuilder
+  private func dismissButtons(hasCue: Bool, verdict: RetryVerdict?) -> some View {
+    if hasCue && verdict != .closeEnough {
+      Button(OneTargetRetryStrings.skip) { model.skipRetryCard(for: take.id) }
+        .buttonStyle(.bordered)
+      Button(OneTargetRetryStrings.thatWasOnPurpose) {
+        model.dismissRetryCard(for: take.id)
+      }
+      .buttonStyle(.bordered)
+    }
+  }
+
+  /// A play icon so these read as playback, not as tabs.
+  private func playLabel(_ title: String) -> some View {
+    Label(title, systemImage: "play.fill").lineLimit(1)
   }
 
   private func replayChip(
@@ -183,8 +213,7 @@ struct OneTargetRetryCard: View {
       model.playFocusSegment(
         source: source, range: span, focusWordRange: focusWordRange)
     } label: {
-      // A play icon so these read as playback, not as tabs.
-      Label(title, systemImage: "play.fill")
+      playLabel(title)
     }
     .buttonStyle(.bordered)
     .accessibilityLabel(source == .attempt

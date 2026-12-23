@@ -66,3 +66,47 @@ struct DeviceAudioScreen: View {
     .transportBarBackground()
   }
 }
+
+/// Shown before Apple's prompt until the first clip is recorded. iPhone can't share sound alone, so
+/// the prompt talks about the screen, which is worrying without a reason.
+struct DeviceAudioIntroScreen: View {
+  @EnvironmentObject private var model: AppModel
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: 12) {
+          Text("Apple will ask to share your screen").font(.title.weight(.medium))
+            .accessibilityAddTraits(.isHeader)
+          Text("iPhone has no way to share only the sound, so Apple asks about the whole screen.")
+            .foregroundStyle(Studio.secondary)
+        }
+        ExplainerRow(
+          "speaker.wave.2", "Ichido takes only the sound",
+          "It never receives a picture of your screen.")
+        ExplainerRow(
+          "mic.slash", "Your microphone stays off",
+          "Ichido records what your apps play, not your voice or the room.")
+        ExplainerRow(
+          "lock.iphone", "The clip stays on this iPhone",
+          "Recording ends when you tap Stop.")
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(24)
+    }
+    .safeAreaInset(edge: .bottom) {
+      Button(action: { model.captureMimicReferencePressed() }) {
+        Text("Continue").fontWeight(.semibold).frame(maxWidth: .infinity)
+      }
+      .mainAction()
+      .disabled(model.isRequestingPermission)
+      .padding(.horizontal, 24).padding(.vertical, 12)
+      .background(Studio.background)
+    }
+    .background(Studio.background)
+    .navigationTitle("Record iPhone audio")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar(.hidden, for: .tabBar)
+  }
+}

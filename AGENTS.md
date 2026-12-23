@@ -114,7 +114,7 @@ Root: `~/Library/Application Support/VoiceCoach/`
 - `keepsRecordings == false` replaces prior takes and deletes their WAV and analysis files after a successful save. New recordings keep every valid take. A legacy replace-only folder prompts before the next save.
 - A Mimic session always keeps `reference.wav` and every attempt. The replace path must not run when `mode == .mimic`. Deleting an attempt deletes that take only, not the reference.
 - Deleting a Mimic removes its folder. Deleting a recording removes that take’s audio and analysis after the index save succeeds. Settings cleans empty leftover folders.
-- Captures are 48 kHz mono PCM, auto-stop around 90s, with a discard/analyze gate around 0.6s.
+- Captures are 48 kHz mono PCM, auto-stop around 90s, with a discard/analyze gate around 0.6s. A recorded take is trimmed in place to its speech plus 0.25s on each side before analysis (`SilentEdges`); imported audio is never trimmed.
 - Mimic reference sources are import, Mac system-audio capture, and **Use as reference…**. Reference capture is system output only (Core Audio process tap), uses the same gates, and requires `NSAudioCaptureUsageDescription`. In-app reference capture is shipping.
 - **Listen & Repeat** plays the reference, then records. **Speak Along** plays the reference while the microphone records. `beginRecording` must not stop that reference playback.
 
