@@ -82,7 +82,7 @@ extension AppModel {
     do {
       let takeID = UUID()
       let url = try store.recordingURL(sessionID: sessionID, takeID: takeID)
-      try recorder.start(url: url)
+      try recorder.start(url: url, alongPlayback: mimicAlong)
       recordingURL = url
       recordingTakeID = takeID
       startedAt = Date()

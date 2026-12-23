@@ -15,7 +15,7 @@ private final class StubRecorder: AudioRecording {
   var startError: Error?
   var playedVolumes: [Float] = []
 
-  func start(url: URL) throws { if let startError { throw startError } }
+  func start(url: URL, alongPlayback: Bool) throws { if let startError { throw startError } }
   func stop() {}
   func peakLevel() -> Float { -80 }
   func play(url: URL, from time: TimeInterval) throws { playedVolumes.append(playbackVolume) }
