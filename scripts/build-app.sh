@@ -6,7 +6,7 @@ set -euo pipefail
 PROJECT_DIR="${0:A:h:h}"
 cd "$PROJECT_DIR"
 
-# No arguments: ad-hoc signed release configuration for CI and local builds.
+# No arguments: ad-hoc signed release configuration for local builds.
 # --debug: separate ad-hoc signed bundle with QA hooks for copied support dirs.
 # --developer-id: tag releases via notarize.yml. Never falls through to ad-hoc.
 DEVELOPER_ID_IDENTITY=""

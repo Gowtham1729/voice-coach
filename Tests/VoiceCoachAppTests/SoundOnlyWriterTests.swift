@@ -2,7 +2,12 @@ import AVFoundation
 import Foundation
 import Testing
 
-@testable import VoiceCoachApp
+
+#if os(iOS)
+  @testable import Ichido
+#else
+  @testable import VoiceCoachApp
+#endif
 
 @Suite("Device audio clip")
 struct SoundOnlyWriterTests {

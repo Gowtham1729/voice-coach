@@ -4,7 +4,12 @@ import Testing
 import VoiceCoachCore
 import VoiceCoachSession
 
-@testable import VoiceCoachApp
+
+#if os(iOS)
+  @testable import Ichido
+#else
+  @testable import VoiceCoachApp
+#endif
 
 @MainActor
 private final class StubRecorder: AudioRecording {
@@ -304,7 +309,7 @@ struct LibrarySafetyTests {
       }
   ) throws -> AppModel {
     let dependencies = AppDependencies(
-      recorder: recorder ?? AudioRecorder(), systemAudioCapture: SystemAudioCapture(),
+      recorder: recorder ?? AudioRecorder(), systemAudioCapture: TestSystemAudioCapture(),
       sessionStore: try SessionStore(rootURL: root),
       sessionChatResponder: LocalSessionChatResponder(),
       transcribe: transcribe)

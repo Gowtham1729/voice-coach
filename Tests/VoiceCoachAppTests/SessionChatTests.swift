@@ -3,7 +3,12 @@ import Testing
 import VoiceCoachCore
 import VoiceCoachSession
 
-@testable import VoiceCoachApp
+
+#if os(iOS)
+  @testable import Ichido
+#else
+  @testable import VoiceCoachApp
+#endif
 
 @MainActor
 struct SessionChatTests {

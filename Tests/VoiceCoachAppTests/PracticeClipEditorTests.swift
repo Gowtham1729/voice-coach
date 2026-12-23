@@ -1,7 +1,12 @@
 import Testing
 import VoiceCoachCore
 
-@testable import VoiceCoachApp
+
+#if os(iOS)
+  @testable import Ichido
+#else
+  @testable import VoiceCoachApp
+#endif
 
 @Suite("Practice clip editor")
 struct PracticeClipEditorTests {

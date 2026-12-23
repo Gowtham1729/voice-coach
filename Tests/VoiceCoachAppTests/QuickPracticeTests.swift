@@ -4,7 +4,12 @@ import Testing
 import VoiceCoachCore
 import VoiceCoachSession
 
-@testable import VoiceCoachApp
+
+#if os(iOS)
+  @testable import Ichido
+#else
+  @testable import VoiceCoachApp
+#endif
 
 @Suite("Menu bar quick practice", .serialized)
 @MainActor
@@ -97,6 +102,7 @@ struct QuickPracticeTests {
     #expect(!FileManager.default.fileExists(atPath: url.path))
   }
 
+#if os(macOS)
   @Test("Automatic stop leaves a reviewable clip without bringing up a sheet")
   func backgroundFinish() async throws {
     let fixture = try QuickPracticeFixture()
@@ -116,6 +122,7 @@ struct QuickPracticeTests {
     fixture.model.reviewMenuBarReference()
     #expect(fixture.model.destination == .mimicStart)
   }
+#endif
 
   @Test("Reference actions preserve a background capture", arguments: [false, true])
   func referenceActionsPreserveCapture(afterStop: Bool) async throws {
@@ -336,6 +343,7 @@ struct QuickPracticeTests {
     #expect(!FileManager.default.fileExists(atPath: url.path))
   }
 
+#if os(macOS)
   @Test("A late sheet disappearance keeps a menu bar clip but cancels sheet work")
   func sheetDisappearance() async throws {
     let fixture = try QuickPracticeFixture()
@@ -360,6 +368,7 @@ struct QuickPracticeTests {
     #expect(fixture.model.mimicDraft == nil)
     #expect(!FileManager.default.fileExists(atPath: url.path))
   }
+#endif
 
   @Test("Stopping review stops playback first")
   func reviewStopsPlayback() async throws {

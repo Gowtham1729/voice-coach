@@ -34,6 +34,7 @@ func printLiveRetryRecount(at root: URL) throws {
     + "unreliable \(counts[.unreliable, default: 0])")
 }
 
+#if canImport(AVFoundation)
 /// Reanalyzes a transformed copy of one WAV against the copied reference.
 /// The original transcript words are time-scaled, not re-transcribed; this
 /// probes acoustic and quality gates, not ASR behavior.
@@ -79,6 +80,7 @@ func printTransformedRetryAudit(
     + "clipping=\(String(format: "%.2f", analysis.metrics.clippingPercent))% "
     + "timeScale=\(timeScale)")
 }
+#endif
 
 func printRetryVerdicts(at input: URL) throws {
   let manager = FileManager.default
