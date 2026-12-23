@@ -8,7 +8,8 @@ protocol AudioRecording: AnyObject {
   var currentTime: TimeInterval { get set }
   var playbackVolume: Float { get set }
 
-  func start(url: URL) throws
+  /// `alongPlayback`: the app plays sound during the recording, which should stay out of it.
+  func start(url: URL, alongPlayback: Bool) throws
   func stop()
   func peakLevel() -> Float
   func play(url: URL, from time: TimeInterval) throws
@@ -82,11 +83,16 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
 
     /// Recording uses the iPhone's own microphone, so AirPods keep full-quality playback.
     /// Speak Along starts the reference after the microphone, so playback must not switch back.
-    private func activateSession(recording: Bool) throws {
+    private func activateSession(recording: Bool, alongPlayback: Bool = false) throws {
       let session = AVAudioSession.sharedInstance()
       if recording {
         try session.setCategory(
           .playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+        // iPhones from about 2024 can take their own speaker out of the microphone's sound. Older
+        // ones and headphones record as before. The call is missing when the app runs on a Mac.
+        if !ProcessInfo.processInfo.isiOSAppOnMac, session.isEchoCancelledInputAvailable {
+          try? session.setPrefersEchoCancelledInput(alongPlayback)
+        }
       } else if recorder == nil {
         try session.setCategory(.playback, mode: .spokenAudio)
       }
@@ -94,9 +100,9 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
     }
   #endif
 
-  func start(url: URL) throws {
+  func start(url: URL, alongPlayback: Bool) throws {
     #if os(iOS)
-      try activateSession(recording: true)
+      try activateSession(recording: true, alongPlayback: alongPlayback)
     #endif
     let settings: [String: Any] = [
       AVFormatIDKey: Int(kAudioFormatLinearPCM),

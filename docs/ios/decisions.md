@@ -102,3 +102,5 @@ Add each decision at the bottom: date, decision, and why. Do not edit old entrie
 | 2026-12-23 | Cut the silence before and after speech in every recorded take, on Mac and iPhone. Leave a quarter of a second on each side, and never cut imported audio. | Takes start when you speak, so replaying and comparing is quicker. The room left keeps quiet first and last sounds. |
 | 2026-12-23 | Switching between Reference and Your take carries on from the same word. | Starting again from the beginning made it hard to compare one moment. |
 | 2026-12-23 | Buttons that don't fit on one line move to the next line. Their text stays on one line. | Squeezed button text was the first thing Gowtham noticed on a phone. |
+| 2026-12-23 | In Speak Along, ask iOS to take the speaker's sound out of the recording on iPhones that can. Use it only there, and keep the headphones advice. | Gowtham's takes had both voices in them. Apple's call-style voice processing would also change how the learner's voice sounds. |
+| 2026-12-23 | iPhone comes first. The Mac app stays for now and will be phased out slowly, so don't spend effort on its experience. | Gowtham's decision. |
