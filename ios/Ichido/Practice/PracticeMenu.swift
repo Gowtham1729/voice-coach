@@ -52,7 +52,7 @@ struct PracticeMenu: View {
           if app.take != nil || session.isMimic {
             Button("Transcripts", systemImage: "text.alignleft") { app.path.append(.transcripts) }
           }
-          if app.comparison?.correspondenceReliable == true {
+          if app.comparison != nil {
             Button("Word comparison", systemImage: "character.magnify") {
               app.path.append(.wordComparison(app.exploredWord))
             }

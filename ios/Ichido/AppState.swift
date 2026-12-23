@@ -51,15 +51,15 @@ final class AppState {
   var lastMetric = ChartMetric.pitch
   /// A word tapped to explore it. Never the word a retry is checked on.
   var exploredWord: Int?
-  private var skipped: [UUID: Set<Skippable>] = [:]
-  /// The take of each skip that can still be undone.
-  private var undo: [Skippable: UUID] = [:]
+  private var skipped: [SkipKey: Set<Skippable>] = [:]
+  /// The last skip of each kind, while it can still be undone.
+  private var undo: [Skippable: SkipKey] = [:]
   /// The practice archived last, while the Library offers Undo.
   var archivedID: UUID?
   /// `AppModel` isn't `@Observable`, so a view reading it through here would miss its changes.
   private var modelChanges = 0
   @ObservationIgnored private var modelObserver: AnyCancellable?
-  @ObservationIgnored private var lastMatch: (key: MatchKey, value: MimicComparison)?
+  @ObservationIgnored private var lastMatch: (key: MatchKey, value: MimicComparison?)?
   @ObservationIgnored private var lastData: (key: MatchKey, value: ComparisonData?)?
 
   init(model: AppModel, access: MicrophoneAccess = .system) {
@@ -106,7 +106,11 @@ final class AppState {
   }
 
   func openSample() {
-    Task { if let id = await model.openSample() { open(id) } }
+    let start = path
+    Task {
+      // Someone who went elsewhere while it was prepared stays there.
+      if let id = await model.openSample(), path == start { open(id) }
+    }
   }
 
   func use(_ take: PracticeSession) {
@@ -119,7 +123,8 @@ final class AppState {
 
   private func leavePractice() {
     player.stop()
-    recorder.cancel()
+    // The screen allows no way out while recording. If one appears, the microphone still closes.
+    if recorder.isLive { recorder.systemStopped() } else { recorder.cancel() }
     recorder.message = nil
     endUndo()
     exploredWord = nil
@@ -185,12 +190,13 @@ final class AppState {
   }
 
   /// Matching two recordings takes too long to repeat at every step of a playhead or a finger, so
-  /// the last match is kept until the library changes.
+  /// the last match is kept until the library changes. Nil when the words don't line up for certain.
   func comparison(with take: PracticeSession) -> MimicComparison? {
     guard let reference = session?.mimicReference?.take else { return nil }
     let key = MatchKey(reference: reference.id, take: take.id, changes: modelChanges)
     if let lastMatch, lastMatch.key == key { return lastMatch.value }
-    let value = MimicComparison.compare(reference: reference, attempt: take)
+    let match = MimicComparison.compare(reference: reference, attempt: take)
+    let value = match.correspondenceReliable ? match : nil
     lastMatch = (key, value)
     return value
   }
@@ -272,7 +278,12 @@ final class AppState {
 
   private func wordStart(_ index: Int, in clip: SoundClip) -> Double? {
     guard let reference = session?.mimicReference?.take else { return nil }
-    if clip.id == reference.id { return reference.transcription?.words[index].start }
+    if clip.id == reference.id {
+      guard let words = reference.transcription?.words, words.indices.contains(index) else {
+        return nil
+      }
+      return words[index].start
+    }
     guard clip.id == take?.id else { return nil }
     return comparison?.pairs.first { $0.referenceIndex == index }?.attempt.start
   }
@@ -302,7 +313,7 @@ final class AppState {
     // become the aim of the next take.
     guard let session, let take, session.takes.last.map({ !session.isPartial($0.id) }) ?? true
     else { return nil }
-    let skips = skipped[take.id] ?? []
+    let skips = skipped[skipKey(take)] ?? []
     return InsightPicker.insight(
       for: take, in: session, skipsCheck: skips.contains(.check),
       skipsSuggestion: skips.contains(.suggestion))
@@ -316,20 +327,37 @@ final class AppState {
     }
   }
 
+  /// What was skipped was about these words. A new transcript can bring new advice.
+  private struct SkipKey: Hashable {
+    let take: UUID
+    let text: String?
+    let referenceText: String?
+  }
+
+  private func skipKey(_ take: PracticeSession) -> SkipKey {
+    SkipKey(
+      take: take.id, text: take.transcription?.text,
+      referenceText: session?.mimicReference?.take.transcription?.text)
+  }
+
+  /// Not after a change of mode that hides the advice anyway.
   func canUndo(_ skip: Skippable) -> Bool {
-    undo[skip] != nil && undo[skip] == take?.id
+    guard let session, let take, let key = undo[skip] else { return false }
+    return key == skipKey(take)
+      && InsightPicker.style(of: take, in: session) == session.start.style
   }
 
   func skip(_ skip: Skippable) {
-    guard let id = take?.id else { return }
+    guard let take else { return }
     player.stop()
-    skipped[id, default: []].insert(skip)
-    undo[skip] = id
+    let key = skipKey(take)
+    skipped[key, default: []].insert(skip)
+    undo[skip] = key
   }
 
   func undoSkip(_ skip: Skippable) {
-    guard let id = undo.removeValue(forKey: skip) else { return }
-    skipped[id]?.remove(skip)
+    guard let key = undo.removeValue(forKey: skip) else { return }
+    skipped[key]?.remove(skip)
   }
 
   private func endUndo() { undo = [:] }

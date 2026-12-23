@@ -12,6 +12,7 @@ struct NewPracticeScreen: View {
   @State private var choosesFile = false
   @State private var video: PhotosPickerItem?
   @State private var isOpening = false
+  @State private var opening: Task<Void, Never>?
 
   var body: some View {
     StudioList {
@@ -58,6 +59,7 @@ struct NewPracticeScreen: View {
     }
     .disabled(!model.canRecordTake || isOpening)
     .overlay { if isOpening { ProgressView("Opening the clip…").padding(24).studioCard() } }
+    .onDisappear { opening?.cancel() }
     .navigationTitle("New practice")
     .navigationBarTitleDisplayMode(.inline)
     .fileImporter(
@@ -87,11 +89,11 @@ struct NewPracticeScreen: View {
   private func open(_ copy: @escaping @Sendable () async throws -> URL?) {
     guard model.requireWritableLibrary() else { return }
     isOpening = true
-    Task {
+    opening = Task {
       let url = try? await copy()
-      isOpening = false
       // The person may have gone back while a long video was copied.
-      guard app.path.last == .newPractice else { return }
+      guard !Task.isCancelled else { return }
+      isOpening = false
       guard let url else { return showOpenError() }
       model.startMimic()
       model.prepareMimicReference(from: url)

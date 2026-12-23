@@ -137,7 +137,9 @@ enum InsightPicker {
   private static func result(
     for take: PracticeSession, in session: CoachingSession, reference: PracticeSession
   ) -> RetryResult? {
-    guard let target = take.savedTarget, target.kind != .timing, !target.isPhrase,
+    // Without a transcript, Practice offers to try transcription again.
+    guard take.transcription != nil,
+      let target = take.savedTarget, target.kind != .timing, !target.isPhrase,
       let words = reference.transcription?.words, target.matches(referenceWords: words),
       let source = session.takes.first(where: { $0.id == target.previousTakeID }),
       !session.isPartial(source.id)

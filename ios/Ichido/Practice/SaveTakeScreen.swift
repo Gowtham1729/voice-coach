@@ -3,6 +3,7 @@ import SwiftUI
 /// Shown in place of Practice while a recording waits to be saved.
 struct SaveTakeScreen: View {
   @Environment(AppState.self) private var app
+  @EnvironmentObject private var model: AppModel
   let draft: TakeDraft
   @Binding var confirmsLeaving: Bool
   @State private var confirmsDiscard = false
@@ -41,8 +42,7 @@ struct SaveTakeScreen: View {
             Text("Retry saving").fontWeight(.semibold).frame(maxWidth: .infinity)
           }
           .mainAction()
-        }
-        if hasAudio {
+          .disabled(!model.canRecordTake)
           TextButton(title: "Discard take…", role: .destructive) { confirmsDiscard = true }
         } else {
           TextButton(title: "Remove", role: .destructive) { discard() }

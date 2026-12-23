@@ -356,7 +356,8 @@ final class TakeRecorder {
   // MARK: - Saving
 
   func retry(_ draft: TakeDraft) async {
-    guard phase == .ready, drafts.contains(where: { $0.id == draft.id }) else { return }
+    guard phase == .ready, model.canRecordTake, drafts.contains(where: { $0.id == draft.id })
+    else { return }
     // The draft's file goes away once it is saved.
     player.stop()
     phase = .saving

@@ -158,9 +158,13 @@ private struct WordSection: View {
       ? "Word \((match?.referenceIndex ?? index) + 1)" : PracticeWords.clean(words[index].word)
     let items = items(index, match)
     Eyebrow("Selected word").padding(.horizontal, 8).padding(.top, 8)
+    // The word is found from the time, so a step goes to the next different time.
+    let time = words[index].start
+    let previous = words.last { $0.start < time - 0.02 }
+    let next = words.first { $0.start > time + 0.02 }
     WordBar(
-      title: title, canGoBack: index > 0, canGoForward: index < words.count - 1,
-      onStep: { move(to: words[index + $0].start) }, items: items,
+      title: title, canGoBack: previous != nil, canGoForward: next != nil,
+      onStep: { if let word = $0 < 0 ? previous : next { move(to: word.start) } }, items: items,
       onPlay: { _ in rest = words[index].start })
     if let match, let other = app.clip(match.other) {
       VStack(spacing: 0) {
@@ -201,7 +205,7 @@ private struct WordSection: View {
     guard let reference = app.session?.mimicReference?.take,
       let take = clip.isReference ? app.take : app.recording(clip.id),
       app.session?.isPartial(take.id) == false,
-      let comparison = app.comparison(with: take), comparison.correspondenceReliable,
+      let comparison = app.comparison(with: take),
       let pair = comparison.pairs.first(where: {
         (clip.isReference ? $0.referenceIndex : $0.attemptIndex) == index
       })

@@ -184,7 +184,9 @@ private struct TrimTrack: View {
   let range: PracticeClipSelection
   let clip: SoundClip
   let onMove: (_ time: Double, _ isStart: Bool) -> Void
-  @State private var origin: Double?
+  /// Where each handle was when its drag began. A cancelled drag never reports an end, so a new
+  /// one is known by its first touch.
+  @State private var origins: [Bool: (touch: CGPoint, value: Double)] = [:]
 
   private let handleWidth: CGFloat = 13
 
@@ -224,11 +226,13 @@ private struct TrimTrack: View {
       .gesture(
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
           .onChanged { drag in
-            let start = origin ?? value
-            origin = start
+            if origins[isStart]?.touch != drag.startLocation {
+              origins[isStart] = (drag.startLocation, value)
+            }
+            let start = origins[isStart]?.value ?? value
             onMove(start + Double(drag.translation.width / max(width, 1)) * duration, isStart)
           }
-          .onEnded { _ in origin = nil }
+          .onEnded { _ in origins[isStart] = nil }
       )
       .accessibilityElement()
       .accessibilityLabel(isStart ? "Selection start" : "Selection end")

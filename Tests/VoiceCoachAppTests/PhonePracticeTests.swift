@@ -267,6 +267,22 @@
       #expect(FileManager.default.fileExists(atPath: clip.url.path))
     }
 
+    @Test("Leaving a practice always closes the microphone and keeps the take")
+    func leaving() async throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      let app = AppState(model: phone.model, access: phone.access)
+      app.open(phone.sessionID)
+      app.recordTake()
+      try await phone.until(app.recorder) { $0.phase == .recording }
+      app.recorder.tick(elapsed: 1)
+      app.path = []
+      #expect(!phone.model.isRecording)
+      try await phone.until(app.recorder) { $0.phase == .ready }
+      let take = try #require(phone.session.takes.first)
+      #expect(phone.session.isPartial(take.id))
+    }
+
     @Test("A failed retry never deletes a practice the library couldn't read")
     func unreadablePractice() async throws {
       let phone = try PhoneFixture()
@@ -596,6 +612,32 @@
       }
     }
 
+    @Test("A retry without a transcript leaves room to try transcription again")
+    func retryWithoutTranscript() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [-7])
+      let target = try #require(suggestedTarget(phone))
+      phone.addTakes(fridayDB: [0], target: target)
+      phone.retranscribe(takeAt: 1, text: nil)
+      #expect(InsightPicker.insight(for: phone.session.takes[1], in: phone.session) == nil)
+    }
+
+    @Test("A skip ends when the transcript it was about changes")
+    func skipAfterNewTranscript() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [-7])
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      app.skip(.suggestion)
+      #expect(app.insight == nil)
+      #expect(app.canUndo(.suggestion))
+      phone.retranscribe(takeAt: 0, text: "The review can move to Friday")
+      #expect(!app.canUndo(.suggestion))
+      #expect(app.insight != nil)
+    }
+
     @Test("Two practices with hidden words never share a name")
     func hiddenNames() throws {
       let phone = try PhoneFixture()
@@ -773,6 +815,20 @@
               snrDB: snrDB))
           session.assignTakeNumbers()
         }
+      }
+    }
+
+    /// Gives a take a new transcript text, or none, the way transcribing again does.
+    func retranscribe(takeAt index: Int, text: String?) {
+      model.update(sessionID) { session in
+        let old = session.takes[index]
+        session.takes[index] = PracticeSession(
+          id: old.id, createdAt: old.createdAt, audioURL: old.audioURL, source: old.source,
+          result: old.result,
+          transcription: text.map {
+            TranscriptionResult(text: $0, words: old.transcription?.words ?? [])
+          },
+          words: text == nil ? [] : old.words, savedTarget: old.savedTarget)
       }
     }
 
