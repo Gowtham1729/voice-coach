@@ -12,11 +12,11 @@ extension AppModel {
       prepareStandaloneCapture()
     }
     guard selectedSessionID != nil else { return }
-    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    switch microphoneAccess.status() {
     case .authorized: beginRecording()
     case .notDetermined:
       isRequestingPermission = true
-      AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+      microphoneAccess.request { [weak self] granted in
         Task { @MainActor in
           guard let self else { return }
           self.isRequestingPermission = false
@@ -335,7 +335,7 @@ extension AppModel {
     fallbackName: String,
     transcript: String
   ) {
-    guard AutoTitlePreference.isEnabled else { return }
+    guard AutoTitlePreference.load(defaults: userDefaults) else { return }
     guard SmartTitleRules.transcriptPassesGates(transcript) else { return }
 
     isSuggestingTitle = true

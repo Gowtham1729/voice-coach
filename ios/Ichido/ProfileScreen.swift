@@ -35,6 +35,9 @@ struct ProfileScreen: View {
             "No account. No recording uploads. No analytics. Ichido uses the internet only to download speech models from Apple."
           )
         }
+        #if ICHIDO_SCENARIOS
+          ScenarioProfileSection()
+        #endif
       }
       .navigationTitle("Profile")
     }

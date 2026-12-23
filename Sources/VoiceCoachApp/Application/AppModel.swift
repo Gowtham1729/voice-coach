@@ -109,6 +109,8 @@ final class AppModel: ObservableObject {
   let preparePracticeClip:
     @Sendable (URL, URL, Double, Double) async throws -> AnalysisResult
   let soundComparison: any SoundComparing
+  let microphoneAccess: MicrophoneAuthorization
+  let userDefaults: UserDefaults
   var practiceClipCreationTask: Task<Void, Never>?
   var practiceClipCreationID: UUID?
   var mimicPreparationTask: Task<Void, Never>?
@@ -174,6 +176,13 @@ final class AppModel: ObservableObject {
       sessionChatResponder = dependencies.sessionChatResponder
       preparePracticeClip = dependencies.preparePracticeClip
       soundComparison = dependencies.soundComparison
+      microphoneAccess = dependencies.microphoneAccess
+      userDefaults = dependencies.userDefaults
+      transcriptionEngine = TranscriptionEnginePreference.load(defaults: dependencies.userDefaults)
+      transcriptionLocaleIdentifier = TranscriptionLanguagePreference.load(
+        defaults: dependencies.userDefaults)
+      showsExperimentalSoundEngines = dependencies.userDefaults.bool(
+        forKey: SoundEngineVisibilityPreference.storageKey)
     } catch {
       fatalError("Ichido could not open local storage: \(error.localizedDescription)")
     }

@@ -118,11 +118,11 @@ extension AppModel {
         self.playMimicReference()
       }
     }
-    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    switch microphoneAccess.status() {
     case .authorized: begin()
     case .notDetermined:
       isRequestingPermission = true
-      AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+      microphoneAccess.request { [weak self] granted in
         Task { @MainActor in
           guard let self else { return }
           self.isRequestingPermission = false

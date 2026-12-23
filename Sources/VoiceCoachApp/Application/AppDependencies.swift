@@ -1,6 +1,28 @@
+import AVFoundation
 import Foundation
 import VoiceCoachCore
 import VoiceCoachSession
+
+/// Audio-input permission edge for `AppModel`. Live uses `AVCaptureDevice`; tests and scenarios
+/// replace it so bad paths run the real error handling without touching system permissions.
+struct MicrophoneAuthorization: Sendable {
+  var status: @MainActor @Sendable () -> AVAuthorizationStatus
+  var request: @MainActor @Sendable (@escaping @Sendable (Bool) -> Void) -> Void
+
+  static let live = MicrophoneAuthorization(
+    status: { AVCaptureDevice.authorizationStatus(for: .audio) },
+    request: { completion in
+      AVCaptureDevice.requestAccess(for: .audio, completionHandler: completion)
+    }
+  )
+
+  static func fixed(_ state: AVAuthorizationStatus) -> MicrophoneAuthorization {
+    MicrophoneAuthorization(
+      status: { state },
+      request: { completion in completion(state == .authorized) }
+    )
+  }
+}
 
 /// Live service graph for the app coordinator. Protocol-backed edges keep platform
 /// services replaceable without leaking them into SwiftUI views.
@@ -24,8 +46,12 @@ struct AppDependencies {
       }.value
     }
   var soundComparison: any SoundComparing = NoSoundComparison()
+  var microphoneAccess: MicrophoneAuthorization = .live
+  var userDefaults: UserDefaults = .standard
 
-  static func live(storageRoot: URL? = nil) throws -> AppDependencies {
+  static func live(storageRoot: URL? = nil, userDefaults: UserDefaults = .standard) throws
+    -> AppDependencies
+  {
     #if os(macOS)
       let systemAudioCapture = SystemAudioCapture()
     #else
@@ -36,7 +62,8 @@ struct AppDependencies {
       systemAudioCapture: systemAudioCapture,
       sessionStore: try SessionStore(rootURL: storageRoot),
       sessionChatResponder: LocalSessionChatResponder(),
-      soundComparison: LocalSoundComparisonService()
+      soundComparison: LocalSoundComparisonService(),
+      userDefaults: userDefaults
     )
   }
 }

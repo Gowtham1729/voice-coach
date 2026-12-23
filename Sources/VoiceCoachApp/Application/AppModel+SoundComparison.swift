@@ -17,7 +17,7 @@ extension AppModel {
   /// The engine whose results Review shows (D6, FR-25). Only engines whose tier is shown count,
   /// so an experimental engine never runs while Experiments hides it.
   var activeSoundEngineID: String? {
-    SoundComparisonEnginePreference.active(among: availableSoundEngines)
+    SoundComparisonEnginePreference.active(among: availableSoundEngines, defaults: userDefaults)
   }
 
   /// Installed engines of the tiers that Settings currently lists.
@@ -29,7 +29,7 @@ extension AppModel {
 
   func setShowsExperimentalSoundEngines(_ shows: Bool) {
     guard shows != showsExperimentalSoundEngines else { return }
-    SoundEngineVisibilityPreference.save(shows)
+    userDefaults.set(shows, forKey: SoundEngineVisibilityPreference.storageKey)
     showsExperimentalSoundEngines = shows
     if shows { refreshSoundEngines() }
   }
@@ -123,7 +123,7 @@ extension AppModel {
   }
 
   func setActiveSoundEngine(_ id: String) {
-    SoundComparisonEnginePreference.save(id)
+    SoundComparisonEnginePreference.save(id, defaults: userDefaults)
     objectWillChange.send()
     scheduleSoundComparison()
   }
