@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import VoiceCoachCore
 
@@ -13,6 +14,30 @@ struct MimicComparisonTests {
     #expect(comparison.status == .ok)
     #expect(comparison.correspondenceReliable)
     #expect(comparison.pairs.map(\.word) == ["clear", "steady", "voice"])
+  }
+
+  @Test("Switching recordings lands on the same part of the same word")
+  func matchingTime() {
+    func session(_ words: [(String, Double, Double)]) -> PracticeSession {
+      let words = words.map { TranscriptWord(word: $0.0, start: $0.1, end: $0.2) }
+      return PracticeSession(
+        audioURL: URL(fileURLWithPath: "/tmp/take.wav"), result: CoreTestFixtures.analysis(),
+        transcription: TranscriptionResult(
+          text: words.map(\.word).joined(separator: " "), words: words))
+    }
+    let reference = session([("good", 1, 2), ("morning", 3, 4)])
+    let attempt = session([("good", 0.5, 1), ("morning", 1.5, 3.5)])
+    let comparison = MimicComparison.compare(reference: reference, attempt: attempt)
+
+    #expect(comparison.matchingTime(3.5, fromReference: true) == 2.5)
+    #expect(comparison.matchingTime(2.5, fromReference: false) == 3.5)
+    #expect(comparison.matchingTime(2.5, fromReference: true) == 1.25)
+    #expect(comparison.matchingTime(0, fromReference: true) == 0)
+    #expect(comparison.matchingTime(4.2, fromReference: true) == 3.7)
+
+    let unmatched = MimicComparison.compare(
+      reference: reference, attempt: session([("something", 0, 1), ("else", 1, 2)]))
+    #expect(unmatched.matchingTime(1.5, fromReference: true) == 1.5)
   }
 
   @Test("Missing transcripts are reported without fabricated pairs")

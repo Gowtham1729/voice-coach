@@ -83,16 +83,26 @@ struct PracticeAudioSelector: View {
         #else
           .buttonStyle(.bordered)
           .foregroundStyle(Studio.accent)
+          .fixedSize()
         #endif
         Spacer()
-        Text("\(vcNumber(range.start, 1))–\(vcNumber(range.end, 1))s")
-        Text("\(vcNumber(range.duration, 1))s selected")
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 12) { selectionTimes }
+          VStack(alignment: .trailing, spacing: 2) { selectionTimes }
+        }
+        .lineLimit(1)
       }
       .font(.caption.monospacedDigit()).foregroundStyle(Studio.secondary)
       .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
     .padding(16)
     .desktopPanel()
+  }
+
+  @ViewBuilder
+  private var selectionTimes: some View {
+    Text("\(vcNumber(range.start, 1))–\(vcNumber(range.end, 1))s")
+    Text("\(vcNumber(range.duration, 1))s selected")
   }
 
   private var phraseList: some View {

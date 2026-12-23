@@ -9,6 +9,8 @@ struct NewPracticeScreen: View {
   @State private var choosesFile = false
   @State private var video: PhotosPickerItem?
   @State private var writes = false
+  @State private var explainsAudio = false
+  @AppStorage("ichido.audioPromptExplained") private var audioPromptExplained = false
   @State private var opening = false
 
   var body: some View {
@@ -28,10 +30,14 @@ struct NewPracticeScreen: View {
           }
           if DeviceAudio.isAvailable {
             Button {
-              model.captureMimicReferencePressed()
+              if audioPromptExplained {
+                model.captureMimicReferencePressed()
+              } else {
+                explainsAudio = true
+              }
             } label: {
               RowLabel(
-                title: "Record iPhone audio", detail: "A clip you play in another app.",
+                title: "Record iPhone audio", detail: "The sound of a clip in another app.",
                 symbol: "speaker.wave.2")
             }
           }
@@ -76,8 +82,14 @@ struct NewPracticeScreen: View {
       // tabs back on top of it.
       .toolbar(model.destination.isWorkspace ? .hidden : .automatic, for: .tabBar)
       .navigationDestination(isPresented: $writes) { WriteLineScreen() }
+      .navigationDestination(isPresented: $explainsAudio) { DeviceAudioIntroScreen() }
       .choosesClip(when: !model.destinationBeforeCreate.isWorkspace, model: model)
       .onChange(of: model.destination) { _, new in if new.isWorkspace { writes = false } }
+      .onChange(of: model.isCapturingMimicReference) { _, capturing in
+        guard capturing else { return }
+        audioPromptExplained = true
+        explainsAudio = false
+      }
     }
     .fileImporter(
       isPresented: $choosesFile, allowedContentTypes: AudioImportService.allowedContentTypes

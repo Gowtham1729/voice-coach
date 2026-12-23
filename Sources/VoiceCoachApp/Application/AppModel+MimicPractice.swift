@@ -241,6 +241,17 @@ extension AppModel {
     playMimicSegment(url: take.audioURL, source: source, start: start, end: duration)
   }
 
+  /// Plays the other recording from the same place in the sentence.
+  func switchMimicPlayback(to source: MimicPlaybackSource, comparison: MimicComparison) {
+    if isPlaying, source == mimicPlaybackSource { return }
+    replayBothPendingAttempt = false
+    let time =
+      source == mimicPlaybackSource
+      ? playbackTime
+      : comparison.matchingTime(playbackTime, fromReference: source == .attempt)
+    seekMimic(source: source, to: time)
+  }
+
   func retryPendingMimicWork() {
     guard hasPendingMimicWork, !isAnalyzing, let sessionID = selectedSessionID else { return }
     if let pendingMimicTake {

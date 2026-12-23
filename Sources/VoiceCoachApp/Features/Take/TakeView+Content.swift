@@ -38,6 +38,8 @@ extension TakeView {
           copyTranscriptButton(transcription.text)
         }
       }
+      .lineLimit(1)
+      .dynamicTypeSize(...DynamicTypeSize.xLarge)
 
       if let transcription = take.transcription {
         TakeTranscriptPane(

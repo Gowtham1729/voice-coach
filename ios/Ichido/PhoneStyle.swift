@@ -40,6 +40,32 @@ struct RowLabel: View {
   }
 }
 
+/// One idea in a short explanation: a large symbol, a heading and a sentence or two.
+struct ExplainerRow: View {
+  let symbol: String
+  let title: String
+  let text: String
+
+  init(_ symbol: String, _ title: String, _ text: String) {
+    self.symbol = symbol
+    self.title = title
+    self.text = text
+  }
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 16) {
+      Image(systemName: symbol).font(.title).foregroundStyle(Studio.accent)
+        .frame(width: 44).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title).font(.headline)
+        Text(text).font(.subheadline).foregroundStyle(Studio.secondary)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
 extension View {
   /// One full-width main action pinned to the bottom of a screen.
   func mainAction() -> some View {

@@ -126,6 +126,26 @@ public struct MimicComparison: Sendable, Equatable {
     return .init(pairs: pairs, status: status, heardDifferently: heardDifferently)
   }
 
+  /// The same place in the other recording: the same part of the same word, or the same share of
+  /// the gap between two words. Without matched words it is the same second.
+  public func matchingTime(_ time: Double, fromReference: Bool) -> Double {
+    guard time > 0, status != .lowCoverage, !pairs.isEmpty else { return time }
+    let spans = pairs.map { pair in
+      fromReference ? (from: pair.reference, to: pair.attempt) : (from: pair.attempt, to: pair.reference)
+    }
+    var before = (from: 0.0, to: 0.0)
+    for span in spans {
+      for (from, to) in [(span.from.start, span.to.start), (span.from.end, span.to.end)] {
+        if time < from {
+          let share = (time - before.from) / (from - before.from)
+          return before.to + share * (to - before.to)
+        }
+        before = (from, to)
+      }
+    }
+    return before.to + time - before.from
+  }
+
   private static func empty(_ status: MimicAlignmentStatus) -> Self {
     .init(pairs: [], status: status, heardDifferently: [])
   }

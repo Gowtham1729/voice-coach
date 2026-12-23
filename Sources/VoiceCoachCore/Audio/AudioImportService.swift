@@ -135,6 +135,21 @@ public struct AudioImportService {
       guard written == last - first else { throw AudioImportError.invalidExcerpt }
     }
 
+    /// Cuts the silence before and after the speech in a new recording, in place.
+    public static func trimSilentEdges(of url: URL) throws {
+      let file = try AVAudioFile(forReading: url)
+      let duration = Double(file.length) / file.processingFormat.sampleRate
+      let levels = try waveform(from: url, buckets: Int(duration / SilentEdges.step))
+      guard let range = SilentEdges.speechRange(peaks: levels.peaks, duration: duration) else {
+        return
+      }
+      let trimmed = url.deletingLastPathComponent()
+        .appendingPathComponent("trimmed-\(UUID()).wav")
+      defer { try? FileManager.default.removeItem(at: trimmed) }
+      try trimAudio(from: url, to: trimmed, start: range.lowerBound, end: range.upperBound)
+      _ = try FileManager.default.replaceItemAt(url, withItemAt: trimmed)
+    }
+
     public static func waveform(from sourceURL: URL, buckets: Int = 0) throws -> (
       duration: Double, peaks: [Float]
     ) {

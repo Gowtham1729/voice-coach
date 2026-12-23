@@ -195,7 +195,9 @@ extension AppModel {
     return Task {
       do {
         let acoustic = try await Task.detached(priority: .userInitiated) {
-          try AudioAnalyzer().analyze(url: url)
+          // A recording that can't be trimmed is still worth keeping whole.
+          if source == .recorded { try? AudioImportService.trimSilentEdges(of: url) }
+          return try AudioAnalyzer().analyze(url: url)
         }.value
         try RecordingValidation.validateAudio(acoustic)
 
