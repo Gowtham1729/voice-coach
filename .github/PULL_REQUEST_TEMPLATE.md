@@ -13,4 +13,4 @@
 
 ## Soft gate
 
-GitHub Free private repos have no required status checks. Still wait for green `test` before merge, and before Peekaboo.
+GitHub Free private repos have no required status checks. Still wait for green `shared` and `ios` before merge, and before Peekaboo.

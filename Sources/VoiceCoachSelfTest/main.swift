@@ -707,6 +707,7 @@ do {
     try printRetryVerdicts(at: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
     exit(0)
   }
+  #if canImport(AVFoundation)
   if let index = CommandLine.arguments.firstIndex(of: "--retry-transform-audit"),
     CommandLine.arguments.indices.contains(index + 4),
     let timeScale = Double(CommandLine.arguments[index + 4]) {
@@ -717,6 +718,7 @@ do {
       timeScale: timeScale)
     exit(0)
   }
+  #endif
   // print("Args: \(CommandLine.arguments)")
 
   let sampleRate = 16_000.0
