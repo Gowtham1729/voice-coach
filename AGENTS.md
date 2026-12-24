@@ -87,7 +87,13 @@ Synthetic tests do not prove microphone, headphone, system-audio, or route behav
 - Shared code stays in `Sources/`. A screen that only makes sense on a phone goes in `ios/Ichido/`. Use `#if os(macOS)` for a small difference inside a shared view, and split the file when the difference is large.
 - `ios/Ichido.xcodeproj` compiles every file in `Sources/VoiceCoachApp/` except those in its **Mac-only files** list. When you add a Mac-only file there, add it to that list.
 - Platform names and calls that differ (`NSWorkspace`, pasteboard, "Mac" or "iPhone" in a sentence) go through `Support/Platform.swift` and `HostDevice`.
-- The tabs are Library, New and Profile. Screens push and have a Back button. Do not add sheets for the app's own steps.
+- There are no tabs. Library is the root, and `RootView` pushes every other screen from `AppState.path`. Sheets are only for picking or sharing something.
+- `AppState` connects the parts and owns where the person is. `SoundPlayer` is the only thing that plays sound, and `TakeRecorder` is the only thing that records and saves a take. A view asks them or `AppModel`; it never holds an audio object or writes a file. `AppModel` is not `@Observable`, so read the open practice through `AppState`, which passes its changes on.
+- A take is written to `Drafts/` before it is saved. The draft goes away only after the library has the take, so a failed save or a closed app loses nothing.
+- What a phone adds to a practice (start mode, hidden words, take numbers, partial takes) is the optional `state` in the session index. Older builds and the Mac app ignore it.
+- `InsightPicker` decides the one thing Practice says about a take. Weak evidence leaves the space empty.
+- Colors, spacing and card styles come from `Style/PhoneStyle.swift` and the asset catalog.
+- `Debug/SimulatorRig.swift` gives the simulator a pretend microphone, transcripts and app audio from a folder in `ICHIDO_RIG`, and opens any screen directly. It is compiled only for Debug simulator builds.
 - The bundle id is `com.gowtham1729.ichido`. The library has the same format and folder name as on the Mac, inside the app's own container, and is kept out of iCloud backups. Libraries do not sync.
 - Not on iPhone: the menu bar, Parakeet, Sounds, and Words chat.
 - **Record iPhone audio** (`Services/DeviceAudioCapture.swift`) uses ScreenCaptureKit. It needs iOS 27, a real iPhone and an Xcode with the iOS 27 SDK; elsewhere the row is hidden. Only the stream's audio output is attached, never the screen or the microphone. `ios/Info.plist` holds the `screen-capture` background mode it needs.

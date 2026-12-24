@@ -20,7 +20,8 @@ extension AppModel {
       && mimicPhase == .ready
   }
 
-  private func retranscribe(
+  @discardableResult
+  func retranscribe(
     _ take: PracticeSession, sessionID: UUID, isReference: Bool
   ) -> Task<Void, Never>? {
     guard canRetranscribe else { return nil }

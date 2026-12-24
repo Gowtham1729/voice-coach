@@ -53,6 +53,7 @@ public struct StoredSession: Codable {
   public var mimicAttemptStyles: [UUID: MimicStyle]?
   public var archived: Bool?
   public var transcriptionLocaleIdentifier: String?
+  public var state: PracticeState?
 
   public init(
     id: UUID,
@@ -67,7 +68,8 @@ public struct StoredSession: Codable {
     mimicStyle: MimicStyle? = nil,
     mimicAttemptStyles: [UUID: MimicStyle]? = nil,
     archived: Bool? = nil,
-    transcriptionLocaleIdentifier: String? = nil
+    transcriptionLocaleIdentifier: String? = nil,
+    state: PracticeState? = nil
   ) {
     self.id = id
     self.name = name
@@ -82,6 +84,7 @@ public struct StoredSession: Codable {
     self.mimicAttemptStyles = mimicAttemptStyles
     self.archived = archived
     self.transcriptionLocaleIdentifier = transcriptionLocaleIdentifier
+    self.state = state
   }
 }
 
@@ -354,7 +357,8 @@ public final class SessionStore: SessionStoring {
       mimicStyle: session.mimicStyle,
       mimicAttemptStyles: session.mimicAttemptStyles,
       archived: session.archived ? true : nil,
-      transcriptionLocaleIdentifier: session.transcriptionLocaleIdentifier
+      transcriptionLocaleIdentifier: session.transcriptionLocaleIdentifier,
+      state: session.state
     )
   }
 
@@ -410,7 +414,8 @@ public final class SessionStore: SessionStoring {
       mimicStyle: stored.mimicStyle,
       mimicAttemptStyles: stored.mimicAttemptStyles,
       transcriptionLocaleIdentifier: stored.transcriptionLocaleIdentifier,
-      archived: stored.archived ?? false
+      archived: stored.archived ?? false,
+      state: stored.state
     )
   }
 

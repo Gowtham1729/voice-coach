@@ -16,9 +16,34 @@ protocol AudioRecording: AnyObject {
   func pausePlayback()
   func stopPlayback()
   func seek(to time: TimeInterval)
+
+  /// Speed of the current playback. 1 is the original speed.
+  var playbackRate: Float { get set }
+  /// Audio captured so far. Zero until the microphone delivers sound, nil when unknown.
+  var recordedTime: TimeInterval? { get }
+  /// The microphone in use, named from the audio route.
+  var inputName: String { get }
+  var usesHeadphones: Bool { get }
+  /// A call, Siri or an unplugged device took the audio away. Replaces the two callbacks above.
+  var onSystemStop: (() -> Void)? { get set }
+  /// Lets other apps' sound continue once nothing plays or records.
+  func releaseSession()
 }
 
 extension AudioRecording {
+  var playbackRate: Float {
+    get { 1 }
+    set {}
+  }
+  var recordedTime: TimeInterval? { nil }
+  var inputName: String { "Microphone" }
+  var usesHeadphones: Bool { false }
+  var onSystemStop: (() -> Void)? {
+    get { nil }
+    set {}
+  }
+  func releaseSession() {}
+
   func play(url: URL) throws {
     try play(url: url, from: 0)
   }
@@ -32,6 +57,11 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
   var onPlaybackFinished: (() -> Void)?
   var onRecordingInterrupted: (() -> Void)?
   var onPlaybackInterrupted: (() -> Void)?
+  var onSystemStop: (() -> Void)?
+  var playbackRate: Float = 1 {
+    didSet { player?.rate = playbackRate }
+  }
+  var recordedTime: TimeInterval? { recorder?.currentTime ?? 0 }
 
   var currentTime: TimeInterval {
     get { player?.currentTime ?? 0 }
@@ -72,13 +102,42 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
     }
 
     private func stopForSystem() {
-      if let recorder {
-        recorder.stop()
-        self.recorder = nil
+      let wasRecording = recorder != nil
+      recorder?.stop()
+      recorder = nil
+      if let onSystemStop {
+        onSystemStop()
+      } else if wasRecording {
         onRecordingInterrupted?()
       } else if player != nil {
         onPlaybackInterrupted?()
       }
+    }
+
+    var inputName: String {
+      guard let input = AVAudioSession.sharedInstance().currentRoute.inputs.first else {
+        return "iPhone microphone"
+      }
+      switch input.portType {
+      case .builtInMic: return "iPhone microphone"
+      case .headsetMic: return "Wired headset mic"
+      default: return input.portName
+      }
+    }
+
+    var usesHeadphones: Bool {
+      let ports: Set<AVAudioSession.Port> = [
+        .headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE, .usbAudio,
+      ]
+      return AVAudioSession.sharedInstance().currentRoute.outputs.contains {
+        ports.contains($0.portType)
+      }
+    }
+
+    func releaseSession() {
+      guard recorder == nil, player?.isPlaying != true else { return }
+      try? AVAudioSession.sharedInstance().setActive(
+        false, options: .notifyOthersOnDeactivation)
     }
 
     /// Recording uses the iPhone's own microphone, so AirPods keep full-quality playback.
@@ -93,6 +152,8 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
         if !ProcessInfo.processInfo.isiOSAppOnMac, session.isEchoCancelledInputAvailable {
           try? session.setPrefersEchoCancelledInput(alongPlayback)
         }
+        // iOS mutes haptics while the microphone is on, and one marks the start of a take.
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
       } else if recorder == nil {
         try session.setCategory(.playback, mode: .spokenAudio)
       }
@@ -140,10 +201,16 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
     if player == nil || player?.url != url {
       player = try AVAudioPlayer(contentsOf: url)
       player?.delegate = self
+      #if os(iOS)
+        player?.enableRate = true
+      #endif
       player?.prepareToPlay()
     }
     guard let player else { throw RecorderError.couldNotPlay }
     player.volume = playbackVolume
+    #if os(iOS)
+      player.rate = playbackRate
+    #endif
     // Always position the player: a paused player for the same file is reused, and
     // would otherwise resume mid-clip when asked to play from the start.
     player.currentTime = max(0, min(time, player.duration > 0 ? player.duration : time))

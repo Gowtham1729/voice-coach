@@ -3,19 +3,20 @@ import VoiceCoachCore
 
 struct SpeechLanguagePicker: View {
   @EnvironmentObject private var model: AppModel
+  var title = "Speech language"
 
   var body: some View {
     if model.transcriptionEngine == .system {
       appleLanguagePicker
     } else {
-      LabeledContent("Speech language", value: "Automatic")
+      LabeledContent(title, value: "Automatic")
         .help("Parakeet recognizes 25 European languages automatically. Japanese is unsupported.")
     }
   }
 
   private var appleLanguagePicker: some View {
     Picker(
-      "Speech language",
+      title,
       selection: Binding(
         get: { model.transcriptionLocaleIdentifier },
         set: { model.setTranscriptionLanguage($0) }

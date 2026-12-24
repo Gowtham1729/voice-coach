@@ -1,80 +1,85 @@
 import SwiftUI
 import UIKit
 
-enum PhoneTab: Hashable { case library, new, profile }
-
+/// One stack with Library at the bottom. No tabs and no player that follows the person around.
 struct RootView: View {
+  @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @AppStorage("ichido.welcomeSeen") private var welcomeSeen = false
-  @State private var tab = PhoneTab.library
-
-  /// A new practice has no screen of its own until its first take is saved.
-  private var showsNewRecording: Bool {
-    (model.isRecording || model.isAnalyzing) && !model.destination.isWorkspace
-      && model.destination != .mimicStart && model.practiceClipCreationProgress == nil
-  }
 
   var body: some View {
-    TabView(selection: $tab) {
-      Tab("Library", systemImage: "waveform", value: PhoneTab.library) {
-        LibraryScreen { tab = .new }
-      }
-      Tab("New", systemImage: "plus.circle.fill", value: PhoneTab.new) {
-        NewPracticeScreen()
-      }
-      Tab("Profile", systemImage: "person.crop.circle", value: PhoneTab.profile) {
-        ProfileScreen()
-      }
+    @Bindable var app = app
+    NavigationStack(path: $app.path) {
+      LibraryScreen()
+        .navigationDestination(for: Route.self) { screen($0) }
     }
-    .accessibilityHidden(showsNewRecording || model.isCapturingMimicReference)
-    .overlay {
-      if showsNewRecording { NewRecordingScreen().transition(.opacity) }
-      if model.isCapturingMimicReference { DeviceAudioScreen().transition(.opacity) }
-    }
-    .overlay(alignment: .top) { ToastView() }
-    .animation(StudioMotion.quick(reduceMotion: reduceMotion), value: showsNewRecording)
-    .animation(
-      StudioMotion.quick(reduceMotion: reduceMotion), value: model.isCapturingMimicReference)
     .modifier(ErrorAlert())
-    .fullScreenCover(isPresented: Binding(get: { !welcomeSeen }, set: { welcomeSeen = !$0 })) {
-      WelcomeScreen { welcomeSeen = true }
+    .alert("Playback unavailable", isPresented: Binding(
+      get: { app.player.playbackError != nil },
+      set: { if !$0 { app.player.playbackError = nil } })
+    ) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(app.player.playbackError ?? "")
     }
-    .onChange(of: model.destination) { _, destination in
-      if destination.isWorkspace || destination == .mimics { tab = .library }
+    .onChange(of: model.destination) { _, destination in app.follow(destination) }
+    .onChange(of: model.isCapturingMimicReference) { _, isCapturing in
+      app.deviceAudioChanged(isCapturing: isCapturing)
     }
-    .onChange(of: model.isRecording) { _, recording in
-      UIApplication.shared.isIdleTimerDisabled = recording
+    .onChange(of: app.recorder.savedTakeID) { _, saved in
+      if saved != nil { app.takeSaved() }
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .background { finishForBackground() }
+      switch phase {
+      case .active: app.recorder.refreshAccess()
+      case .background: finishForBackground()
+      default: break
+      }
     }
     // Sharing can be stopped from another app, or end by itself at 90 seconds.
-    .onChange(of: model.mimicIsPreparing) { _, preparing in
-      if preparing, scenePhase == .background { keepRunningWhilePreparing() }
+    .onChange(of: model.mimicIsPreparing) { _, isPreparing in
+      if isPreparing, scenePhase == .background { keepRunning() }
     }
   }
 
-  /// iOS stops the microphone when the app leaves the screen, so save what was said.
+  @ViewBuilder
+  private func screen(_ route: Route) -> some View {
+    switch route {
+    case .practice: PracticeScreen()
+    case .takes: TakesScreen()
+    case .takeDetails(let id): TakeDetailsScreen(id: id)
+    case .measurements(let id): MeasurementsScreen(id: id)
+    case .charts(let metric, let word): ChartsScreen(metric: metric, word: word)
+    case .playback(let id): PlaybackScreen(id: id)
+    case .wordComparison(let word): WordComparisonScreen(word: word)
+    case .transcripts: TranscriptsScreen()
+    case .newPractice: NewPracticeScreen()
+    case .writeLine: WriteLineScreen()
+    case .deviceAudioIntro: DeviceAudioIntroScreen()
+    case .deviceAudio: DeviceAudioScreen()
+    case .clip: ChoosePhrasesScreen()
+    case .settings: SettingsScreen()
+    case .howItWorks: HowItWorksScreen()
+    case .sampleLicense: SampleLicenseScreen()
+    }
+  }
+
+  /// iOS closes the microphone when the app leaves the screen. What was said is kept.
   private func finishForBackground() {
-    if case .countIn = model.mimicPhase { model.cancelMimicCountIn() }
-    guard model.isRecording || model.isAnalyzing else {
-      if model.isPlaying { model.stopPlayback() }
-      return
-    }
-    if model.isRecording { model.stopRecording() }
-    keepRunningWhilePreparing()
+    app.recorder.systemStopped()
+    if app.recorder.isBusy || model.isAnalyzing { keepRunning() }
   }
 
-  private func keepRunningWhilePreparing() {
-    let app = UIApplication.shared
-    let task = app.beginBackgroundTask()
+  private func keepRunning() {
+    let application = UIApplication.shared
+    let task = application.beginBackgroundTask()
     Task {
-      while model.isPreparingAudio, app.backgroundTimeRemaining > 2 {
+      while app.recorder.isBusy || model.isAnalyzing || model.mimicIsPreparing,
+        application.backgroundTimeRemaining > 2
+      {
         try? await Task.sleep(for: .milliseconds(200))
       }
-      app.endBackgroundTask(task)
+      application.endBackgroundTask(task)
     }
   }
 }
@@ -90,36 +95,12 @@ private struct ErrorAlert: ViewModifier {
     ) {
       Button("OK", role: .cancel) {}
     } message: {
-      Text(model.errorMessage ?? "")
+      Text(
+        [
+          model.errorMessage,
+          model.errorIsFromCapture ? "You can also use a file or a video." : nil,
+        ]
+        .compactMap { $0 }.joined(separator: " "))
     }
-  }
-}
-
-private struct ToastView: View {
-  @EnvironmentObject private var model: AppModel
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-  var body: some View {
-    Group {
-      if let message = model.toastMessage {
-        Text(message)
-          .font(.subheadline.weight(.medium))
-          .multilineTextAlignment(.center)
-          .padding(.horizontal, 18)
-          .padding(.vertical, 8)
-          .frame(maxWidth: .infinity, minHeight: 44)
-          .background(Studio.surface, in: RoundedRectangle(cornerRadius: 22))
-          .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
-          // Covers the screen's title and leaves the buttons on both sides free.
-          .padding(.horizontal, 62)
-          .transition(.opacity)
-          .task(id: message) {
-            UIAccessibility.post(notification: .announcement, argument: message)
-            try? await Task.sleep(for: .seconds(2.7))
-            if !Task.isCancelled, model.toastMessage == message { model.toastMessage = nil }
-          }
-      }
-    }
-    .animation(StudioMotion.quick(reduceMotion: reduceMotion), value: model.toastMessage)
   }
 }
