@@ -18,7 +18,10 @@ struct RecordPanel: View {
       switch recorder.phase {
       case .ready where recorder.microphoneIsDenied: settingsButton
       case .saving:
-        Label("Microphone off", systemImage: "mic.slash").foregroundStyle(Studio.secondary)
+        Label(size.isAccessibilitySize ? "Saving take…" : "Microphone off", systemImage: "mic.slash")
+          .foregroundStyle(Studio.secondary)
+          .lineLimit(1).minimumScaleFactor(0.6)
+          .accessibilityLabel("Microphone off. Saving take.")
           .frame(maxWidth: .infinity, minHeight: 80)
           .background(Studio.background)
       case .recording:
@@ -73,17 +76,32 @@ struct RecordPanel: View {
     VStack(spacing: 8) {
       switch app.recorder.phase {
       case .listening:
-        caption("Next, a 2-second countdown")
+        if size.isAccessibilitySize {
+          Label("Reference", systemImage: "mic.slash")
+            .font(.subheadline).foregroundStyle(Studio.secondary)
+            .lineLimit(1).minimumScaleFactor(0.65)
+            .accessibilityLabel("Playing reference. Microphone off. Next, a 2-second countdown.")
+        } else {
+          caption("Next, a 2-second countdown")
+        }
         PanelControl(
           title: "Cancel", symbol: "xmark", style: .quiet, action: app.recorder.cancel
-        ) { TextButton(title: "Skip to countdown", action: app.recorder.skipToCountdown) }
-      case .countdown:
-        caption("Microphone off")
+        ) {
+          TextButton(title: "Skip to countdown", action: app.recorder.skipToCountdown)
+            .lineLimit(size.isAccessibilitySize ? 1 : nil).minimumScaleFactor(0.55)
+        }
+      case .countdown(let number):
+        // The sentence can fill the scroll view. Keep the countdown next to Cancel.
+        Label("Recording in \(number)", systemImage: "mic.slash")
+          .font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(Studio.accent)
+          .lineLimit(1).minimumScaleFactor(0.5)
+          .accessibilityLabel("Microphone off. Recording in \(number).")
         PanelControl(
           title: "Cancel", symbol: "xmark", style: .quiet, action: app.recorder.cancel
         ) {}
       case .starting:
-        caption("Getting the microphone ready")
+        caption(size.isAccessibilitySize ? "Starting mic…" : "Getting the microphone ready")
+          .lineLimit(1).minimumScaleFactor(0.6)
         PanelControl(
           title: "Cancel", symbol: "xmark", style: .quiet, action: app.recorder.cancel
         ) {}
@@ -321,15 +339,7 @@ struct LiveCards: View {
     case .ready: EmptyView()
     case .listening:
       if let reference { ReferenceCard(clip: reference, note: "The microphone is off.") }
-    case .countdown(let number):
-      VStack(spacing: 12) {
-        Text("\(number)").font(.system(size: 88, weight: .semibold)).monospacedDigit()
-          .foregroundStyle(Studio.accent)
-        Text("Recording follows the countdown.").foregroundStyle(Studio.secondary)
-      }
-      .frame(maxWidth: .infinity)
-      .card()
-      .accessibilityElement(children: .combine)
+    case .countdown: EmptyView()
     case .starting:
       NoticeCard(symbol: "clock", title: "Starting…", text: "Speak when you see Recording.")
     case .recording:
@@ -342,10 +352,12 @@ struct LiveCards: View {
           .foregroundStyle(Studio.secondary).padding(.horizontal, 8)
       }
     case .saving:
-      NoticeCard(
-        symbol: "clock", title: "Saving take…",
-        text: app.session?.takes.isEmpty == false
-          ? "Recording stopped. Your previous takes are saved." : "Recording stopped.")
+      if !size.isAccessibilitySize {
+        NoticeCard(
+          symbol: "clock", title: "Saving take…",
+          text: app.session?.takes.isEmpty == false
+            ? "Recording stopped. Your previous takes are saved." : "Recording stopped.")
+      }
     }
   }
 }
