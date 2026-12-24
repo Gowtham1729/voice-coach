@@ -12,12 +12,6 @@ struct TakesScreen: View {
   var body: some View {
     if let session = app.session {
       StudioList {
-        if let reference = session.mimicReference {
-          Section {
-            PlayerRow(clip: SoundClip(reference: reference))
-              .listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14))
-          }
-        }
         Section {
           ForEach(session.takes.reversed()) { take in
             TakeRow(take: take, session: session)
@@ -30,15 +24,15 @@ struct TakesScreen: View {
               }
           }
         } header: {
-          Eyebrow("Listen or select")
+          Eyebrow("Your recordings")
         } footer: {
           Footnote(
             session.takes.isEmpty
-              ? "Your takes appear here after you record."
-              : "Play to preview. Tap a take’s name to use it in Practice.")
+              ? "Your recordings appear here after you record."
+              : "Tap Play to listen. Tap a recording to return to it.")
         }
       }
-      .navigationTitle("Takes")
+      .navigationTitle("History")
       .navigationBarTitleDisplayMode(.inline)
       .deleteTakeQuestion(isPresented: $asksDelete, take: deleting, session: session)
     }
@@ -73,7 +67,11 @@ private struct TakeRow: View {
         .disabled(isMissing)
       Button {
         // A take that stopped early can be heard and inspected, but not practiced.
-        if isPartial { app.path.append(.takeDetails(take.id)) } else { app.use(take) }
+        if isPartial {
+          app.path.append(.takeDetails(take.id))
+        } else {
+          app.use(take)
+        }
       } label: {
         VStack(alignment: .leading, spacing: 3) {
           Spread {
@@ -85,9 +83,6 @@ private struct TakeRow: View {
               }
               .font(.subheadline.weight(.medium))
               .foregroundStyle(Studio.accent)
-            }
-            if app.player.isPlaying(clip) {
-              Text("Playing").font(.subheadline.weight(.medium)).foregroundStyle(Studio.accent)
             }
           }
           TakeRowDetail(clip: clip, detail: detail(isPartial: isPartial))
@@ -145,6 +140,7 @@ private struct TakeRowDetail: View {
       }
     }
     .font(.subheadline.monospacedDigit())
+    .lineLimit(1).minimumScaleFactor(0.7)
     .foregroundStyle(Studio.secondary)
   }
 }

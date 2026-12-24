@@ -17,10 +17,23 @@ struct PracticeMenu: View {
 
   var body: some View {
     Menu("More", systemImage: "ellipsis") {
+      if !app.pair.isEmpty {
+        Menu("Full player", systemImage: "waveform") {
+          ForEach(app.pair, id: \.id) { recording in
+            if let clip = app.clip(recording.id) {
+              Button(clip.name) {
+                app.player.open(clip)
+                app.path.append(.playback(clip.id))
+              }
+              .disabled(!clip.isAvailable)
+            }
+          }
+        }
+      }
       if let take = app.take {
         let name = session.name(of: take.id)
-        Section(name) {
-          Button("\(name) details", systemImage: "info.circle") {
+        Menu(name, systemImage: "mic") {
+          Button("Details", systemImage: "info.circle") {
             app.path.append(.takeDetails(take.id))
           }
           Button("Share \(name)…", systemImage: "square.and.arrow.up") { sharing = take }
@@ -52,11 +65,6 @@ struct PracticeMenu: View {
           if app.take != nil || session.isMimic {
             Button("Transcripts", systemImage: "text.alignleft") { app.path.append(.transcripts) }
           }
-          if app.comparison != nil {
-            Button("Word comparison", systemImage: "character.magnify") {
-              app.path.append(.wordComparison(app.exploredWord))
-            }
-          }
           Button("Rename", systemImage: "pencil") { renaming = session }
         }
         if session.archived {
@@ -78,8 +86,8 @@ struct PracticeMenu: View {
   private var deleteTitle: String {
     switch session.takeCount {
     case 0: "Delete practice…"
-    case 1: "Delete practice (1 take)…"
-    default: "Delete practice (\(session.takeCount) takes)…"
+    case 1: "Delete practice (1 recording)…"
+    default: "Delete practice (\(session.takeCount) recordings)…"
     }
   }
 }

@@ -51,7 +51,7 @@ struct RootView: View {
     case .measurements(let id): MeasurementsScreen(id: id)
     case .charts(let metric, let word): ChartsScreen(metric: metric, word: word)
     case .playback(let id): PlaybackScreen(id: id)
-    case .wordComparison(let word): WordComparisonScreen(word: word)
+    case .wordComparison(let word): ChartsScreen(metric: nil, word: word, showsWords: true)
     case .transcripts: TranscriptsScreen()
     case .newPractice: NewPracticeScreen()
     case .writeLine: WriteLineScreen()

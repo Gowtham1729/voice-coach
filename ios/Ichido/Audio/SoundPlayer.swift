@@ -5,7 +5,7 @@ import Observation
 struct SoundClip: Equatable, Hashable {
   let id: UUID
   let url: URL
-  /// "Reference" or "Take 3", as shown and spoken.
+  /// "Reference" or "Recording 3", as shown and spoken.
   let name: String
   let duration: Double
   var isReference = false
@@ -123,6 +123,18 @@ final class SoundPlayer {
   func stop() {
     guard !items.isEmpty else { return }
     finish(completed: false)
+  }
+
+  /// Scrubbing or selecting another voice must keep the rest of a full playback queue.
+  /// A paused player stays paused. No selected word limits the end of a clip.
+  func cue(_ clips: [SoundClip], at position: Double, playing: Bool) {
+    guard let first = clips.first else { return }
+    stop()
+    failed = false
+    items = clips.map { SoundItem(clip: $0) }
+    index = 0
+    time = min(max(position, 0), max(first.duration - 0.02, 0))
+    if playing { resume() }
   }
 
   /// Moves inside the active clip and keeps what comes next. On another clip it stops everything

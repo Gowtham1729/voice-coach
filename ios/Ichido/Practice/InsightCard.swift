@@ -37,9 +37,8 @@ struct InsightCard: View {
   }
 
   private func suggestionCard(_ suggestion: WordSuggestion, _ take: PracticeSession) -> some View {
-    let name = "Take \(suggestion.takeNumber)"
+    let name = "Recording \(suggestion.takeNumber)"
     return VStack(alignment: .leading, spacing: 4) {
-      Eyebrow("Next take")
       Text(suggestion.title).font(.title3.weight(.semibold))
       // The compact layout keeps the action and drops the explanation.
       if session.mimicReference?.take.transcription.map({ $0.words.count <= 14 }) ?? true {
@@ -48,19 +47,19 @@ struct InsightCard: View {
       Spread {
         if let reference {
           SequenceButton(
-            title: "Play “\(suggestion.word)”",
+            title: "Hear “\(suggestion.word)”",
             spokenTitle: "Play “\(suggestion.word)”, reference, then \(name)",
-            caption: "Reference → \(name)", id: "suggestion",
+            caption: "Reference → You", id: "suggestion",
             items: [
               .word(suggestion.target.referenceRange, in: reference),
               .word(suggestion.target.takeRange, in: SoundClip(take: take, in: session)),
-            ])
+            ], symbol: "ear")
         }
         Spacer(minLength: 0)
         TextButton(title: "Skip suggestion") { app.skip(.suggestion) }
       }
     }
-    .card()
+    .card(padding: 12)
   }
 
   private func checkCard(_ check: MimicHeardDifference, _ take: PracticeSession) -> some View {
@@ -78,13 +77,13 @@ struct InsightCard: View {
       Spread {
         if let reference {
           SequenceButton(
-            title: "Reference, then \(clip.name)", id: "check",
+            title: "Hear both words", spokenTitle: "Reference, then \(clip.name)", id: "check",
             items: [
               .word(
                 check.reference.start...max(check.reference.start, check.reference.end),
                 in: reference),
               .word(check.attempt.start...max(check.attempt.start, check.attempt.end), in: clip),
-            ])
+            ], symbol: "ear")
         }
         Spacer(minLength: 0)
         TextButton(title: "Skip check") { app.skip(.check) }
@@ -99,7 +98,7 @@ struct InsightCard: View {
     // A word is played only when it was found in both takes. Otherwise both play in full.
     let ranges = result.sourceRange.flatMap { from in result.takeRange.map { (from, $0) } }
     return VStack(alignment: .leading, spacing: 4) {
-      Eyebrow("\(source?.name ?? "") → \(clip.name)")
+      Eyebrow("Recordings \(session.number(of: result.sourceID)) → \(session.number(of: take.id))")
         .accessibilityLabel("\(source?.name ?? ""), then \(clip.name)")
       Text(result.title).font(.title3.weight(.semibold))
       if let detail = result.detail {
@@ -108,19 +107,13 @@ struct InsightCard: View {
       Spread {
         if let source {
           SequenceButton(
-            title: ranges == nil ? "Hear both full takes" : "Hear “\(result.word)”",
+            title: ranges == nil ? "Hear both full recordings" : "Hear “\(result.word)”",
             spokenTitle: ranges == nil
               ? "Play \(source.name), then \(clip.name)"
               : "Play “\(result.word)”, \(source.name), then \(clip.name)",
-            caption: "\(source.name) → \(clip.name)", id: "result",
+            id: "result",
             items: ranges.map { [.word($0.0, in: source), .word($0.1, in: clip)] }
-              ?? [SoundItem(clip: source), SoundItem(clip: clip)])
-        }
-        Spacer(minLength: 0)
-        if let reference {
-          SequenceButton(
-            title: "Reference word", spokenTitle: "Play “\(result.word)” in the reference",
-            id: "result-reference", items: [.word(result.referenceRange, in: reference)])
+              ?? [SoundItem(clip: source), SoundItem(clip: clip)], symbol: "ear")
         }
       }
     }
@@ -135,7 +128,7 @@ struct InsightCard: View {
       Eyebrow(clip.name)
       Text(text).font(.headline)
       SequenceButton(
-        title: "Play this part", id: "observation", items: [.word(range, in: clip)])
+        title: "Hear this part", id: "observation", items: [.word(range, in: clip)], symbol: "ear")
     }
     .card()
   }

@@ -5,17 +5,36 @@ import VoiceCoachCore
 struct TakePlots: View {
   let recording: PracticeSession
   @Binding var plot: AnalysisPlot
-  @State private var cursor: Double?
 
   var body: some View {
-    let data = TakePlotData(recording, plot: plot)
     VStack(alignment: .leading, spacing: 12) {
       Picker("Chart", selection: $plot) {
         ForEach(AnalysisPlot.allCases) { Text($0.rawValue).tag($0) }
       }
       .pickerStyle(.segmented)
+      TrackingPlot(recording: recording, data: TakePlotData(recording, plot: plot))
+    }
+  }
+}
+
+/// Clock updates redraw the cursor, without rebuilding the underlying signal on each tick.
+private struct TrackingPlot: View {
+  @Environment(AppState.self) private var app
+  let recording: PracticeSession
+  let data: TakePlotData
+  @State private var cursor: Double?
+
+  private func seek(_ seconds: Double) {
+    cursor = seconds
+    if let clip = app.clip(recording.id) { app.player.seek(clip, to: seconds) }
+  }
+
+  var body: some View {
+    let player = app.player
+    let active = player.current?.clip.id == recording.id && player.current?.range == nil
+    VStack(alignment: .leading, spacing: 12) {
       Text(data.title).font(.headline)
-      TakePlot(recording: recording, data: data, cursor: cursor) { cursor = $0 }
+      TakePlot(recording: recording, data: data, cursor: cursor, onDrag: seek)
         .frame(height: 200)
         .accessibilityElement()
         .accessibilityLabel(data.title)
@@ -23,14 +42,16 @@ struct TakePlots: View {
         .accessibilityAdjustableAction { direction in
           let step = max(0.1, data.duration / 20)
           let now = cursor ?? 0
-          cursor = max(0, min(data.duration, now + (direction == .increment ? step : -step)))
+          seek(max(0, min(data.duration, now + (direction == .increment ? step : -step))))
         }
-      if let cursor, plot != .spectrum {
+      if let cursor, data.plot != .spectrum {
         Text(data.reading(at: cursor)).font(.subheadline).monospacedDigit()
           .foregroundStyle(Studio.secondary).accessibilityHidden(true)
       }
     }
-    .onChange(of: plot) { cursor = nil }
+    .onChange(of: active ? player.time : nil, initial: true) { _, time in
+      if let time { cursor = time }
+    }
   }
 }
 

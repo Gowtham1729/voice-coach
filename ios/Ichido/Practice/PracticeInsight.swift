@@ -22,9 +22,9 @@ struct WordSuggestion: Equatable {
 
   var reason: String {
     switch (target.kind, difference < 0) {
-    case (.pitch, true): "For your voice, it was lower in Take \(takeNumber) than in the reference."
+    case (.pitch, true): "For your voice, it was lower in Recording \(takeNumber) than in the reference."
     case (.pitch, false):
-      "For your voice, it was higher in Take \(takeNumber) than in the reference."
+      "For your voice, it was higher in Recording \(takeNumber) than in the reference."
     // Measured against the rest of each clip, so the volume of the whole take doesn't matter.
     case (_, true): "Next to your other words, it was quieter than in the reference."
     case (_, false): "Next to your other words, it was louder than in the reference."
@@ -184,7 +184,7 @@ enum InsightPicker {
       detail = nil
     case .otherWay:
       title = "“\(word)” changed, but not toward the reference."
-      detail = "Listen to both takes to hear the change."
+      detail = "Listen to both recordings to hear the change."
     case .neutral, .unmeasured, .unreliable, .notFound:
       title = "We couldn’t compare “\(word)” this time."
       detail = nil

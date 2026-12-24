@@ -18,6 +18,31 @@
     private let take = SoundClip(
       id: UUID(), url: URL(fileURLWithPath: "/take.wav"), name: "Take 1", duration: 2.5)
 
+    @Test("Full play replaces a word preview and survives pausing and scrubbing both voices")
+    func fullPlayback() {
+      let player = SoundPlayer(output: output)
+      let both = [reference, take]
+      player.play([.word(0.1...0.3, in: reference)], label: "selected-word")
+      #expect(!player.matches([reference]))
+      player.toggleFull(both)
+      #expect(player.matches(both) && !player.matches([reference]))
+      #expect(player.time == 0 && player.current?.range == nil)
+      output.currentTime = 1.1
+      player.tick()
+      #expect(player.isPlaying(reference) && player.time == 1.1)
+      player.toggleFull(both)
+      player.seekFull(both, to: 1.4)
+      #expect(!player.isPlaying && player.time == 1.4)
+      player.toggleFull(both)
+      #expect(output.startTimes.last == 1.4)
+      output.finishPlayback()
+      #expect(player.isPlaying(take) && player.time == 0)
+      player.seekFull(both, to: 1.2)
+      #expect(player.isPlaying(take) && player.time == 1.2)
+      output.finishPlayback()
+      #expect(player.current == nil && !player.isPlaying)
+    }
+
     @Test("A pair plays each clip once in order, and Stop silences the rest")
     func pair() {
       let player = SoundPlayer(output: output)
@@ -344,7 +369,7 @@
       phone.store.fails = false
       await app.recorder.retry(draft)
       let clip = try #require(app.clip(draft.id))
-      #expect(clip.name == "Take 1")
+      #expect(clip.name == "Recording 1")
       #expect(FileManager.default.fileExists(atPath: clip.url.path))
     }
 
@@ -402,7 +427,7 @@
       phone.audio.amplitude = 0
       try await phone.recordTake()
       #expect(
-        phone.recorder.message == "No take saved. Check your microphone and try again.")
+        phone.recorder.message == "No recording saved. Check your microphone and try again.")
       #expect(phone.session.takes.isEmpty)
       #expect(phone.leftoverDrafts.isEmpty)
       let files = try FileManager.default.contentsOfDirectory(
@@ -448,6 +473,70 @@
       phone.model.setStart(.speakAlong, for: phone.session.id)
       #expect(changed.isSet)
       #expect(app.session?.start == .speakAlong)
+    }
+
+    @Test("Voice choices select the expected clip and fall back when audio is missing")
+    func listeningSource() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [-7])
+      let app = AppState(model: phone.model)
+      app.open(phone.session.id)
+      let pair = app.pair.compactMap { app.clip($0.id) }
+      let reference = try #require(pair.first)
+      let recording = try #require(pair.last)
+      #expect(ListenTo.original.clips(in: pair) == [reference])
+      #expect(ListenTo.recording.clips(in: pair) == [recording])
+      #expect(ListenTo.both.clips(in: pair) == [reference, recording])
+      app.explore(0)
+      #expect(app.player.current?.clip == recording && app.player.next == nil)
+      app.listeningSource = .original
+      app.explore(1)
+      #expect(app.player.current?.clip == reference && app.player.next == nil)
+      app.player.stop()
+      try FileManager.default.removeItem(at: recording.url)
+      #expect(ListenTo.both.clips(in: pair) == [reference])
+      #expect(ListenTo.recording.clips(in: pair) == [reference])
+      #expect(ListenTo.recording.clips(in: [recording]).isEmpty)
+    }
+
+    @Test("Compare follows each voice without interrupting the sentence or leaking previews")
+    func followWords() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [-7])
+      let app = AppState(model: phone.model)
+      app.open(phone.session.id)
+      let data = try #require(app.comparisonData)
+      let pair = app.pair.compactMap { app.clip($0.id) }
+      let queue = ListenTo.both.clips(in: pair)
+      #expect(queue.count == 2 && data.words.count == 6)
+      app.listeningSource = .both
+      app.player.toggleFull(queue)
+      app.path.append(.wordComparison(5))
+      for reference in [true, false] {
+        #expect(app.player.current?.clip.isReference == reference)
+        for word in data.words {
+          let range = reference ? word.reference : word.take
+          let time = (range.lowerBound + range.upperBound) / 2
+          app.player.seekFull(queue, to: time)
+          #expect(app.player.isPlaying)
+          #expect(data.word(at: app.player.time, reference: reference)?.id == word.id)
+          let other = data.time(time, fromReference: reference)
+          #expect(data.word(at: other, reference: !reference)?.id == word.id)
+        }
+        if reference { phone.audio.finishPlayback() }
+      }
+      app.path.removeLast()
+      #expect(app.player.isPlaying && app.player.matches(queue))
+      app.explore(2)
+      #expect(app.player.isPlaying && app.player.current?.range == nil)
+      #expect(app.player.time == data.words[2].take.lowerBound)
+      app.player.stop()
+      app.explore(1)
+      #expect(app.player.current?.range != nil)
+      app.path.append(.wordComparison(1))
+      #expect(!app.player.isPlaying)
     }
 
     @Test("Leaving a practice closes it, and Playback and back keeps the sound")
@@ -593,7 +682,7 @@
       }
       #expect(result.sourceID == third.id)
       #expect(result.title == "More emphasis on “Friday”")
-      #expect(result.detail == "In Take 6, it was closer to the reference.")
+      #expect(result.detail == "In Recording 6, it was closer to the reference.")
     }
 
     @Test(

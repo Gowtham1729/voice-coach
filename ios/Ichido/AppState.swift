@@ -42,6 +42,7 @@ enum Skippable: Hashable { case check, suggestion }
 final class AppState {
   let model: AppModel
   let player: SoundPlayer
+  var listeningSource = ListenTo.recording
   let recorder: TakeRecorder
 
   var path: [Route] = [] { didSet { pathChanged(from: oldValue) } }
@@ -125,6 +126,7 @@ final class AppState {
     }
     if take.id != model.selectedTakeID { endUndo() }
     exploredWord = nil
+    listeningSource = .recording
     model.selectedTakeID = take.id
     if let index = path.firstIndex(of: .practice) { path.removeSubrange((index + 1)...) }
   }
@@ -137,14 +139,19 @@ final class AppState {
     endUndo()
     exploredWord = nil
     acknowledgedPartial = nil
+    listeningSource = .recording
     practiceID = nil
     lineRevision = nil
     newPractice = nil
   }
 
   private func pathChanged(from old: [Route]) {
-    // Opening and closing the large player keeps the sound going. Every other move ends it.
+    // Compare and Practice share the same full recording. Never carry over a word preview.
+    let comparing = (old.last == .practice && isCompare(path.last))
+      || (path.last == .practice && isCompare(old.last))
     let staysOnSound = isPlayback(path.last) || (isPlayback(old.last) && path.count < old.count)
+      || (comparing && player.matches(listeningSource.clips(in: pair.compactMap { clip($0.id) }))
+        && (comparisonData != nil || player.current?.clip.id == take?.id && !player.isSequence))
     if !staysOnSound || path.isEmpty { player.stop() }
     if old.contains(.practice), !path.contains(.practice) {
       leavePractice()
@@ -153,6 +160,13 @@ final class AppState {
     if old.contains(.clip), !path.contains(.clip), model.destination == .mimicStart {
       model.cancelMimicPreparation()
       model.destination = .home
+    }
+  }
+
+  private func isCompare(_ route: Route?) -> Bool {
+    switch route {
+    case .wordComparison, .charts: true
+    default: false
     }
   }
 
@@ -265,6 +279,7 @@ final class AppState {
         reference: session?.mimicReference.map { SoundClip(reference: $0) }, target: target,
         lineRevision: lineRevision))
     if recorder.isBusy {
+      listeningSource = .recording
       endUndo()
       exploredWord = nil
     }
@@ -295,10 +310,13 @@ final class AppState {
   /// Marks a word to look at. While its recording plays, the sound moves there too.
   func explore(_ index: Int) {
     exploredWord = index
-    guard player.isPlaying, let clip = player.current?.clip, player.current?.range == nil,
-      let start = wordStart(index, in: clip)
-    else { return }
-    player.seek(clip, to: start)
+    if let clip = player.current?.clip, player.current?.range == nil {
+      if let start = wordStart(index, in: clip) { player.seek(clip, to: start) }
+    } else if let items = wordItems(index) {
+      let clips = listeningSource.clips(in: pair.compactMap { clip($0.id) })
+      let preview = items.filter { item in clips.contains { $0.id == item.clip.id } }
+      if !preview.isEmpty { player.play(preview, label: "explored") }
+    }
   }
 
   private func wordStart(_ index: Int, in clip: SoundClip) -> Double? {

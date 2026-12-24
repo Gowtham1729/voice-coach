@@ -5,7 +5,6 @@ import VoiceCoachSession
 /// What to say. A timed word can be tapped to hear it, which never changes the retry target.
 struct SentenceCard: View {
   @Environment(AppState.self) private var app
-  @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -18,14 +17,16 @@ struct SentenceCard: View {
         freeSpeech
       }
     }
-    .card()
+    .card(padding: 12)
   }
 
   @ViewBuilder
   private func saved(_ session: CoachingSession) -> some View {
     let transcription = session.mimicReference?.take.transcription
     if session.hidesWords {
-      header(session.isMimic ? "Sentence" : "Your line", hides: true)
+      if !app.recorder.isBusy {
+        TextButton(title: "Show words", symbol: "eye") { app.setHidesWords(false) }
+      }
       sentence("Say it from memory.", words: 4)
     } else if session.isMimic, transcription == nil {
       Eyebrow("Practice by ear")
@@ -36,10 +37,8 @@ struct SentenceCard: View {
         TranscribeButton(take: take, session: session)
       }
     } else if let transcription {
-      header("Sentence", hides: false)
       timed(transcription)
     } else if !session.prompt.isEmpty {
-      header("Your line", hides: false)
       sentence(AttributedString(session.prompt), words: PracticeWords.count(session.prompt))
     } else {
       freeSpeech
@@ -48,26 +47,19 @@ struct SentenceCard: View {
 
   @ViewBuilder
   private var freeSpeech: some View {
-    Eyebrow("Free speech")
-    Text("What’s on your mind?").font(.title2.weight(.semibold))
-    Text("Speak for up to 90 seconds. Listen back, then try another take.")
-      .foregroundStyle(Studio.secondary)
-  }
-
-  @ViewBuilder
-  private func header(_ title: String, hides: Bool) -> some View {
-    // At the largest sizes the words need the room. More keeps the same action.
-    if !size.isAccessibilitySize {
-      HStack {
-        Eyebrow(title)
-        Spacer()
-        if !app.recorder.isBusy {
-          TextButton(
-            title: hides ? "Show words" : "Hide words", symbol: hides ? "eye" : "eye.slash"
-          ) { app.setHidesWords(!hides) }
-          .padding(.vertical, -10)
-        }
+    if !app.recorder.isBusy, let take = app.take {
+      if let text = take.transcription?.text, !text.isEmpty {
+        Eyebrow("Transcript")
+        Text(text).font(.title3).lineLimit(3)
+        TextButton(title: "View transcript") { app.path.append(.transcripts) }
+      } else {
+        Text("Free speech").font(.title2.weight(.semibold))
+        Text("Listen back or record another version.").foregroundStyle(Studio.secondary)
       }
+    } else {
+      Text("What’s on your mind?").font(.title2.weight(.semibold))
+      Text("Speak for up to 90 seconds. Listen back and try again.")
+        .foregroundStyle(Studio.secondary)
     }
   }
 
@@ -96,9 +88,6 @@ struct SentenceCard: View {
             app.explore(index)
             return .handled
           })
-      if let index = app.exploredWord, words.indices.contains(index), !app.recorder.isBusy {
-        exploration(index, words[index])
-      }
     }
   }
 
@@ -124,24 +113,6 @@ struct SentenceCard: View {
       return suggestion.target.referenceWordIndex
     }
     return nil
-  }
-
-  private func exploration(_ index: Int, _ word: TranscriptWord) -> some View {
-    let clean = PracticeWords.clean(word.word)
-    return Spread {
-      if let items = app.wordItems(index) {
-        SequenceButton(
-          title: "Play “\(clean)”",
-          spokenTitle: "Play “\(clean)”, "
-            + items.map(\.clip.name).joined(separator: ", then "),
-          id: "explored", items: items)
-      }
-      Spacer(minLength: 0)
-      if app.comparison?.pairs.contains(where: { $0.referenceIndex == index }) == true {
-        TextButton(title: "Word comparison") { app.path.append(.wordComparison(index)) }
-      }
-    }
-    .font(.callout)
   }
 }
 

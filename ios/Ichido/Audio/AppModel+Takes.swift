@@ -56,10 +56,10 @@ extension AppModel {
       return .saved
     } catch AnalysisError.emptyRecording, AnalysisError.silentRecording {
       removeCopy(of: draft)
-      return .rejected("No take saved. Check your microphone and try again.")
+      return .rejected("No recording saved. Check your microphone and try again.")
     } catch TranscriptionError.noSpeechRecognized {
       removeCopy(of: draft)
-      return .rejected("No take saved. We didn’t hear any words. Try again.")
+      return .rejected("No recording saved. We didn’t hear any words. Try again.")
     } catch {
       removeCopy(of: draft)
       return .failed

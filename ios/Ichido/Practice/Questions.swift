@@ -45,10 +45,10 @@ struct PracticeQuestions: ViewModifier {
 
   private func message(_ session: CoachingSession) -> String {
     let title = model.safeTitle(of: session, inLibrary: app.practiceID != session.id)
-    let takes = session.takeCount == 1 ? "1 take" : "\(session.takeCount) takes"
+    let takes = session.takeCount == 1 ? "1 recording" : "\(session.takeCount) recordings"
     var parts = session.isMimic ? ["its reference"] : []
     if session.takeCount > 0 { parts.append(takes) }
-    if app.recorder.draft(for: session.id) != nil { parts.append("an unsaved take") }
+    if app.recorder.draft(for: session.id) != nil { parts.append("an unsaved recording") }
     let list = parts.formatted(.list(type: .and))
     return "“\(title)” will be deleted with \(list). You can’t undo this."
   }
@@ -66,15 +66,15 @@ private struct DeleteTakeQuestion: ViewModifier {
       take.map { "Delete \(session.name(of: $0.id))?" } ?? "", isPresented: $isPresented,
       presenting: take
     ) { take in
-      Button("Delete take", role: .destructive) { app.deleteTake(take.id) }
+      Button("Delete recording", role: .destructive) { app.deleteTake(take.id) }
       Button("Cancel", role: .cancel) {}
     } message: { take in
       Text(
         model.isLastPlainTake(take.id, in: session)
-          ? "This is the only take, so the practice is deleted too. You can’t undo this."
+          ? "Deleting the only recording also deletes this practice. You can’t undo this."
           : session.isMimic
-            ? "The reference and your other takes stay. You can’t undo this."
-            : "Your other takes stay. You can’t undo this.")
+            ? "The reference and your other recordings stay. You can’t undo this."
+            : "Your other recordings stay. You can’t undo this.")
     }
   }
 }

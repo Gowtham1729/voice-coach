@@ -238,22 +238,6 @@ struct ExplainerRow: View {
   }
 }
 
-struct CheckmarkToggleStyle: ToggleStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    Button {
-      configuration.isOn.toggle()
-    } label: {
-      Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
-        .font(.title2)
-        .foregroundStyle(configuration.isOn ? Studio.accent : Studio.secondary)
-        .frame(width: 44, height: 44)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
-  }
-}
-
 // MARK: - Waveform
 
 /// A recording drawn as bars. What was already heard keeps its color; the rest turns gray.

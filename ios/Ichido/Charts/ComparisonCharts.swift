@@ -70,12 +70,12 @@ struct PitchChart: View {
 
 private struct ReadoutStyle: LabeledContentStyle {
   func makeBody(configuration: Configuration) -> some View {
-    HStack {
+    Spread {
       configuration.label
-      Spacer()
+      Spacer(minLength: 0)
       configuration.content.fontWeight(.medium).monospacedDigit()
     }
-    .frame(minHeight: 26)
+    .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
   }
 }
 
@@ -105,8 +105,9 @@ struct WordBars: View {
       )
       .font(.subheadline).foregroundStyle(Studio.secondary)
       .padding(.bottom, 4)
+      let scale = largest
       ForEach(data.words) { word in
-        row(word).id(word.id)
+        row(word, scale: scale).id(word.id)
         if kind == .timing, let pause = word.pause, max(pause.reference, pause.take) >= 0.1 {
           pauseRow(pause)
         }
@@ -117,7 +118,7 @@ struct WordBars: View {
     }
   }
 
-  private func row(_ word: ComparisonData.Word) -> some View {
+  private func row(_ word: ComparisonData.Word, scale: Double) -> some View {
     let isSelected = word.id == selected
     return Button {
       onSelect?(word.id)
@@ -128,8 +129,8 @@ struct WordBars: View {
           .lineLimit(1).minimumScaleFactor(0.7)
           .frame(width: nameWidth, alignment: .leading)
         VStack(spacing: 7) {
-          bar(values(word).0, color: Phone.reference)
-          bar(values(word).1, color: Studio.accent)
+          bar(values(word).0, scale: scale, color: Phone.reference)
+          bar(values(word).1, scale: scale, color: Studio.accent)
         }
         .overlay {
           if kind == .emphasis {
@@ -171,10 +172,10 @@ struct WordBars: View {
     return max(all.max() ?? 1, kind == .timing ? 100 : 3)
   }
 
-  private func bar(_ value: Double?, color: Color) -> some View {
+  private func bar(_ value: Double?, scale: Double, color: Color) -> some View {
     GeometryReader { geometry in
       let full = kind == .timing ? geometry.size.width : geometry.size.width / 2
-      let width = max(3, full * CGFloat(abs(value ?? 0) / largest))
+      let width = max(3, full * CGFloat(abs(value ?? 0) / scale))
       let start: CGFloat =
         kind == .timing ? 0 : (value ?? 0) < 0 ? geometry.size.width / 2 - width : full
       if value != nil {
@@ -218,17 +219,15 @@ struct WordBars: View {
 /// The same difference in words, always from the numbers as they are shown.
 enum WordDifference {
   static func length(_ word: ComparisonData.Word, name: String) -> String {
-    let change =
-      Int((word.takeLength * 1000).rounded()) - Int((word.referenceLength * 1000).rounded())
+    let change = word.lengthChange
     if change == 0 { return "\(name) was the same length." }
     return "\(name) was \(abs(change)) ms \(change < 0 ? "shorter" : "longer")."
   }
 
   static func emphasis(_ word: ComparisonData.Word, name: String) -> String {
-    guard let reference = word.referenceEmphasis, let take = word.takeEmphasis else {
+    guard let change = word.emphasisChange else {
       return "\(name) couldn’t be measured."
     }
-    let change = Int(take.rounded()) - Int(reference.rounded())
     if change == 0 { return "\(name) was at the same level." }
     return "\(name) was \(abs(change)) dB \(change < 0 ? "lower" : "higher")."
   }

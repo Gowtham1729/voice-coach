@@ -154,7 +154,7 @@ final class TakeRecorder {
       if request.start != .direct, let reference = request.reference,
         !FileManager.default.fileExists(atPath: reference.url.path)
       {
-        message = "The reference audio is missing. Your takes are still here."
+        message = "The reference audio is missing. Your recordings are still here."
         return
       }
       self.request = request
@@ -327,7 +327,7 @@ final class TakeRecorder {
     draft.isPartial = partial
     try? store.write(draft)
     drafts.append(draft)
-    announce("Saving take")
+    announce("Saving")
     Task { await save(draft) }
   }
 
@@ -405,7 +405,7 @@ final class TakeRecorder {
       message = reason
     case .failed:
       failedDraftID = draft.id
-      announce("Take not saved")
+      announce("Recording not saved")
     }
     reset()
   }

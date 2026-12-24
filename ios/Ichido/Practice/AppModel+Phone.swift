@@ -154,11 +154,11 @@ enum LibraryWords {
   static var areHidden: Bool { UserDefaults.standard.bool(forKey: key) }
 }
 
-/// "Ask before deleting a take" in Settings.
+/// "Ask before deleting a recording" in Settings.
 enum DeleteQuestion {
   static let key = "voiceCoach.confirmBeforeDelete"
 }
 
 extension CoachingSession {
-  func name(of takeID: UUID) -> String { "Take \(number(of: takeID))" }
+  func name(of takeID: UUID) -> String { "Recording \(number(of: takeID))" }
 }
