@@ -55,6 +55,31 @@
       #expect(output.startTimes.last == 0)
     }
 
+    @Test("The end label and the audio restart use the same boundary")
+    func rightEdge() {
+      let player = SoundPlayer(output: output)
+      player.seek(take, to: take.duration)
+      #expect(take.isAtEnd(player.time))
+      player.resume()
+      #expect(output.startTimes.last == 0)
+      player.pause()
+      player.seek(take, to: take.duration - 0.1)
+      #expect(!take.isAtEnd(player.time))
+      player.resume()
+      #expect(output.startTimes.last == take.duration - 0.1)
+    }
+
+    @Test("A failed preview identifies the unavailable source and drops the queue")
+    func missingPreview() {
+      let player = SoundPlayer(output: output)
+      output.failPlayback = true
+      player.play([SoundItem(clip: reference), SoundItem(clip: take)], label: "both")
+      #expect(player.playbackError?.contains("Reference") == true)
+      #expect(player.items.isEmpty)
+      #expect(!player.isPlaying)
+      #expect(output.played.isEmpty)
+    }
+
     @Test("The reference speed applies only to its own full preview")
     func speed() {
       let player = SoundPlayer(output: output)
@@ -196,6 +221,62 @@
       #expect(try PhoneFixture(root: phone.root).recorder.drafts.isEmpty)
     }
 
+    @Test("Unreadable metadata and damaged audio survive scans and recover once readable")
+    func recoveryPreservesFiles() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      let drafts = TakeDrafts(storageRoot: phone.model.storageLocation)
+      let draft = TakeDraft(
+        id: UUID(), sessionID: phone.sessionID, createdAt: Date(), style: .listenAndRepeat)
+      try drafts.write(draft)
+      let wav = drafts.audioURL(draft.id)
+      try FakeAudio.writeTone(to: wav)
+      let bytes = try Data(contentsOf: wav)
+      let record = wav.deletingLastPathComponent().appendingPathComponent("draft.json")
+      try Data("{".utf8).write(to: record)
+      for _ in 0..<2 {
+        phone.recorder.recoverDrafts()
+        #expect(phone.recorder.needsRecoveryRetry)
+        #expect(phone.recorder.drafts.isEmpty)
+        #expect(try Data(contentsOf: wav) == bytes)
+      }
+      try drafts.write(draft)
+      let broken = Data("RIFF followed by an invalid header".utf8)
+      try broken.write(to: wav)
+      phone.recorder.recoverDrafts()
+      #expect(phone.recorder.needsRecoveryRetry)
+      #expect(try Data(contentsOf: wav) == broken)
+      try bytes.write(to: wav)
+      phone.recorder.recoverDrafts()
+      phone.recorder.recoverDrafts()
+      #expect(!phone.recorder.needsRecoveryRetry)
+      #expect(phone.recorder.drafts == [draft])
+    }
+
+    @Test("Only the exact editor revision that created a written take can clear the line")
+    func lineOwnership() throws {
+      let suite = UUID().uuidString
+      let defaults = try #require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      var draft = TakeDraft(
+        id: UUID(), sessionID: UUID(), createdAt: Date(), newPractice: .line("Old"),
+        lineRevision: "first", style: .listenAndRepeat)
+      defaults.set("New", forKey: LineDraft.key)
+      defaults.set("second", forKey: LineDraft.revisionKey)
+      LineDraft.clearIfSaved(draft, defaults: defaults)
+      #expect(defaults.string(forKey: LineDraft.key) == "New")
+      defaults.set("Old", forKey: LineDraft.key)
+      LineDraft.clearIfSaved(draft, defaults: defaults)
+      #expect(defaults.string(forKey: LineDraft.key) == "Old")
+      draft.lineRevision = nil
+      LineDraft.clearIfSaved(draft, defaults: defaults)
+      #expect(defaults.string(forKey: LineDraft.key) == "Old")
+      draft.lineRevision = "second"
+      LineDraft.clearIfSaved(draft, defaults: defaults)
+      #expect(defaults.object(forKey: LineDraft.key) == nil)
+      #expect(defaults.object(forKey: LineDraft.revisionKey) == nil)
+    }
+
     @Test("A recording cut off by a crash is recovered as a partial take")
     func crash() async throws {
       let phone = try PhoneFixture()
@@ -237,7 +318,7 @@
       var draft = TakeDraft(id: UUID(), sessionID: UUID(), createdAt: Date(), style: .speakAlong)
       try drafts.write(draft)
       try FakeAudio.writeTone(to: drafts.audioURL(draft.id))
-      #expect(drafts.recoverAll().first?.isPartial == true)
+      #expect(drafts.recoverAll().drafts.first?.isPartial == true)
       // Nothing new can be written into the folder, but the marker can still go.
       let record = drafts.audioURL(draft.id).deletingLastPathComponent()
         .appendingPathComponent("draft.json")
@@ -245,7 +326,7 @@
       draft.isPartial = false
       try drafts.write(draft)
       try old.write(to: record)
-      #expect(drafts.recoverAll().first?.isPartial == false)
+      #expect(drafts.recoverAll().drafts.first?.isPartial == false)
     }
 
     @Test("After Retry saving, the take plays from the library and not from the removed draft")
@@ -387,6 +468,33 @@
       #expect(app.practiceID == nil && phone.model.selectedTakeID == nil)
     }
 
+    @Test("Inspected playback and every child screen keep the same pair without changing Practice")
+    func inspectedPair() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [0, -7, 0, 0, -2])
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      let second = phone.session.takes[1]
+      let fifth = phone.session.takes[4]
+      let reference = try #require(phone.session.mimicReference)
+      app.path += [.takes, .takeDetails(second.id), .playback(second.id)]
+      app.player.switchTo(SoundClip(reference: reference), at: 1.3)
+      for route in [Route.wordComparison(5), .charts(.emphasis, word: 5), .transcripts] {
+        app.path.append(route)
+        #expect(app.inspectedTake?.id == second.id)
+        #expect(app.comparisonData?.words.last?.takeEmphasis == -7)
+        #expect(app.take?.id == fifth.id)
+        app.exploredInComparison(5)
+        #expect(app.exploredWord == nil)
+        app.path.removeLast()
+      }
+      app.path = [.practice, .playback(reference.take.id)]
+      #expect(app.inspectedTake?.id == fifth.id)
+      app.path = [.practice, .playback(UUID())]
+      #expect(app.inspectedTake == nil)
+    }
+
     @Test("Advice hidden by a take that stopped early isn't the aim of the next take")
     func hiddenAdvice() throws {
       let phone = try PhoneFixture()
@@ -399,6 +507,16 @@
       let last = try #require(phone.session.takes.last)
       phone.model.update(phone.sessionID) { $0.state?.partialTakeIDs = [last.id] }
       #expect(app.take?.id != last.id)
+      #expect(app.insight == nil)
+      let current = try #require(app.take)
+      app.use(current)
+      #expect(app.pendingPartial == nil)
+      #expect(app.insight != nil)
+      #expect(phone.session.isPartial(last.id))
+      phone.addTakes(fridayDB: [0])
+      let another = try #require(phone.session.takes.last)
+      phone.model.update(phone.sessionID) { $0.state?.partialTakeIDs.insert(another.id) }
+      #expect(app.pendingPartial?.id == another.id)
       #expect(app.insight == nil)
     }
 
@@ -482,7 +600,7 @@
       "A retry is described by what really changed",
       arguments: [
         (-7.0, 7.0, "“Friday” changed, and went past the reference."),
-        (-7, -5, "About the same as Take 1."),
+        (-7, -5, "Similar emphasis on “Friday”"),
         (-7, -13, "“Friday” changed, but not toward the reference."),
         (-5.5, -1, "“Friday” is close to the reference."),
         (7, 1, "Less emphasis on “Friday”"),
@@ -898,7 +1016,9 @@
     }
     func stop() { recordedTime = 0 }
     func peakLevel() -> Float { -20 }
+    var failPlayback = false
     func play(url: URL, from time: TimeInterval) throws {
+      if failPlayback { throw CocoaError(.fileReadNoSuchFile) }
       played.append(url)
       startTimes.append(time)
       currentTime = time

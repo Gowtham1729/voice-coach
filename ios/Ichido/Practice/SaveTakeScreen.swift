@@ -7,6 +7,7 @@ struct SaveTakeScreen: View {
   let draft: TakeDraft
   @Binding var confirmsLeaving: Bool
   @State private var confirmsDiscard = false
+  @State private var openingFailed = false
 
   var body: some View {
     let recorder = app.recorder
@@ -20,7 +21,7 @@ struct SaveTakeScreen: View {
         .accessibilityHidden(true)
         Text(isSafe ? "This take isn’t saved yet" : "Take not saved").font(.title2.bold())
         Text(explanation(hasAudio: hasAudio, isSafe: isSafe)).foregroundStyle(Studio.secondary)
-        if hasAudio, let clip = app.unsaved?.clip, clip.id == draft.id {
+        if let clip = app.unsaved?.clip, clip.id == draft.id, hasAudio {
           Divider()
           PlayerRow(clip: clip)
         }
@@ -43,10 +44,21 @@ struct SaveTakeScreen: View {
           }
           .mainAction()
           .disabled(!model.canRecordTake)
-          TextButton(title: "Discard take…", role: .destructive) { confirmsDiscard = true }
         } else {
-          TextButton(title: "Remove", role: .destructive) { discard() }
+          Button("Try opening again") {
+            if recorder.hasAudio(draft) {
+              Task { await app.loadUnsaved(reload: true) }
+            } else {
+              openingFailed = true
+            }
+          }
+          .alert("Still can’t open this recording", isPresented: $openingFailed) {
+            Button("OK", role: .cancel) {}
+          } message: {
+            Text("Try again later. Discarding this take deletes the recording.")
+          }
         }
+        TextButton(title: "Discard take…", role: .destructive) { confirmsDiscard = true }
       }
     }
     .alert("Discard this take?", isPresented: $confirmsDiscard) {
@@ -69,7 +81,9 @@ struct SaveTakeScreen: View {
   private func discard() { app.recorder.discard(draft) }
 
   private func explanation(hasAudio: Bool, isSafe: Bool) -> String {
-    guard hasAudio else { return "The recording was lost, so there’s nothing left to save." }
+    guard hasAudio else {
+      return "The recording couldn’t be opened. Try again before discarding it."
+    }
     guard isSafe else { return "Leaving now may lose this recording." }
     let state =
       app.recorder.retriedDraftID == draft.id

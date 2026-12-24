@@ -17,15 +17,29 @@ struct ChartsScreen: View {
   }
 
   var body: some View {
-    if let session = app.session, let take = app.take {
+    if let session = app.session, let take = app.inspectedTake {
       let name = session.name(of: take.id)
       if let data = app.comparisonData {
-        comparison(
-          data, take: take, name: name, names: WordNames(areHidden: session.hidesWords))
+        ScrollViewReader { reader in
+          comparison(
+            data, take: take, name: name, names: WordNames(areHidden: session.hidesWords))
+          .task(id: RowFocus(metric: metric, word: word)) {
+            guard metric != .pitch, let word else { return }
+            // The picker changes the row hierarchy and the player reserves a bottom inset.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            reader.scrollTo(word)
+          }
+        }
       } else {
         single(take, name: name, hasReference: session.isMimic)
       }
     }
+  }
+
+  private struct RowFocus: Equatable {
+    let metric: ChartMetric
+    let word: Int?
   }
 
   // MARK: - Reference and take
@@ -99,7 +113,7 @@ struct ChartsScreen: View {
         selected: word
       ) { id in
         select(id, in: data)
-        app.exploredWord = id
+        app.exploredInComparison(id)
       }
     }
   }
@@ -114,7 +128,7 @@ struct ChartsScreen: View {
     else { return }
     app.player.stop()
     select(data.words[index + offset].id, in: data)
-    app.exploredWord = word
+    app.exploredInComparison(word)
   }
 
   /// Puts the cursor where the word's pitch can be read, near its middle.

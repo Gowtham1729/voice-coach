@@ -33,6 +33,7 @@ struct InsightCard: View {
         .padding(.vertical, -6)
     }
     .card()
+    .id(skip)
   }
 
   private func suggestionCard(_ suggestion: WordSuggestion, _ take: PracticeSession) -> some View {
@@ -107,18 +108,18 @@ struct InsightCard: View {
       Spread {
         if let source {
           SequenceButton(
-            title: "Takes \(session.number(of: result.sourceID)) & \(session.number(of: take.id))",
+            title: ranges == nil ? "Hear both full takes" : "Hear “\(result.word)”",
             spokenTitle: ranges == nil
               ? "Play \(source.name), then \(clip.name)"
               : "Play “\(result.word)”, \(source.name), then \(clip.name)",
-            id: "result",
+            caption: "\(source.name) → \(clip.name)", id: "result",
             items: ranges.map { [.word($0.0, in: source), .word($0.1, in: clip)] }
               ?? [SoundItem(clip: source), SoundItem(clip: clip)])
         }
         Spacer(minLength: 0)
         if let reference {
           SequenceButton(
-            title: "Reference", spokenTitle: "Play “\(result.word)” in the reference",
+            title: "Reference word", spokenTitle: "Play “\(result.word)” in the reference",
             id: "result-reference", items: [.word(result.referenceRange, in: reference)])
         }
       }

@@ -11,6 +11,7 @@ struct LibraryScreen: View {
   @State private var filter = PracticeListFilter.all
   @State private var renaming: CoachingSession?
   @State private var deleting: CoachingSession?
+  @State private var recoveryFailed = false
 
   var body: some View {
     let practices = model.libraryPractices(
@@ -102,6 +103,20 @@ struct LibraryScreen: View {
   @ViewBuilder
   private var unsaved: some View {
     let drafts = app.recorder.drafts
+    if app.recorder.needsRecoveryRetry {
+      Section("Recording recovery") {
+        Text("Some drafts couldn’t be opened. Ichido kept the files on this iPhone.")
+        Button("Retry recovery") {
+          app.recorder.recoverDrafts()
+          recoveryFailed = app.recorder.needsRecoveryRetry
+        }
+        .alert("Some drafts still can’t be opened", isPresented: $recoveryFailed) {
+          Button("OK", role: .cancel) {}
+        } message: {
+          Text("The files are still on this iPhone. You can try again later.")
+        }
+      }
+    }
     if !drafts.isEmpty {
       Section {
         ForEach(drafts) { draft in
@@ -201,6 +216,8 @@ struct LibraryScreen: View {
           ? "Archive a practice to hide it without deleting it."
           : "Start one from a clip you want to sound like."
       ) { TextButton(title: "Reset filter") { filter = .all } }
+    } else if app.recorder.needsRecoveryRetry {
+      EmptyView()
     } else if model.sessions.isEmpty, !hidesWords, app.recorder.drafts.isEmpty {
       firstPractice
     } else if app.recorder.drafts.isEmpty {

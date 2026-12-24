@@ -11,7 +11,7 @@ struct WordComparisonScreen: View {
 
   var body: some View {
     CardPage {
-      if let session = app.session, !session.hidesWords, let take = app.take,
+      if let session = app.session, !session.hidesWords, let take = app.inspectedTake,
         let reference = session.mimicReference,
         let data = app.comparisonData,
         let word = data.words.first(where: { $0.id == selected }) ?? data.words.first
@@ -56,7 +56,7 @@ struct WordComparisonScreen: View {
     return Button {
       app.player.stop()
       selected = data.words[index].id
-      app.exploredWord = selected
+      app.exploredInComparison(selected)
     } label: {
       HStack(spacing: 8) {
         if symbol == "chevron.left" { Image(systemName: symbol) }
@@ -145,6 +145,7 @@ private struct ExcerptRow: View {
         PlaySymbol(name: isPlaying ? "stop.fill" : "play.fill")
       }
       .buttonStyle(.plain)
+      .disabled(!item.clip.isAvailable)
       .accessibilityLabel(isPlaying ? "Stop playback" : "Play “\(word)”, \(item.clip.name)")
       VStack(alignment: .leading, spacing: 2) {
         Text(item.clip.name).fontWeight(.medium)
@@ -184,7 +185,7 @@ struct TranscriptsScreen: View {
         if let reference {
           TranscriptCard(title: "Reference", recording: reference.take, session: session)
         }
-        if let take = app.take {
+        if let take = app.inspectedTake {
           let clip = SoundClip(take: take, in: session)
           TranscriptCard(title: clip.name, recording: take, session: session)
           if let reference {

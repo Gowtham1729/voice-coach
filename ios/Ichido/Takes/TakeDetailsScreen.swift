@@ -126,9 +126,11 @@ struct TranscriptCard: View {
           copied = false
         }
       }
+      .accessibilityLabel(copied ? "Copied \(title) transcript" : "Copy \(title) transcript")
       Spacer(minLength: 0)
       if model.systemTranscriptionStatus.isReady {
         TextButton(title: "Transcribe again", symbol: "arrow.clockwise") { asksReplace = true }
+          .accessibilityLabel("Transcribe \(title) again")
       }
     }
   }

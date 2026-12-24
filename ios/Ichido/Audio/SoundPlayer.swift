@@ -9,6 +9,11 @@ struct SoundClip: Equatable, Hashable {
   let name: String
   let duration: Double
   var isReference = false
+  var isAvailable: Bool { FileManager.default.isReadableFile(atPath: url.path) }
+
+  func isAtEnd(_ position: Double) -> Bool {
+    position > 0 && position >= duration - SoundPlayer.endTolerance
+  }
 }
 
 /// A whole clip or one labeled part of it.
@@ -32,6 +37,7 @@ struct SoundItem: Equatable {
 @MainActor
 @Observable
 final class SoundPlayer {
+  nonisolated static let endTolerance = 0.03
   /// The reference under a Speak Along recording.
   static let alongLabel = "along"
 
@@ -43,6 +49,7 @@ final class SoundPlayer {
   /// Which button started this. Lets that button show Stop.
   private(set) var label: String?
   private(set) var failed = false
+  var playbackError: String?
   var referenceRate: Float = 1 {
     didSet { if usesReferenceRate { output.playbackRate = referenceRate } }
   }
@@ -110,7 +117,7 @@ final class SoundPlayer {
 
   func resume() {
     guard let current, !isPlaying else { return }
-    begin(current, at: time >= current.end - 0.03 ? current.start : time)
+    begin(current, at: time >= current.end - Self.endTolerance ? current.start : time)
   }
 
   func stop() {
@@ -173,6 +180,9 @@ final class SoundPlayer {
       isPlaying = true
       startTimer()
     } catch {
+      if !keepsSession {
+        playbackError = "\(item.clip.name) couldn’t be played. The audio may be unavailable."
+      }
       failed = true
       finish(completed: false)
     }

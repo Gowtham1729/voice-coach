@@ -48,6 +48,7 @@ final class AppState {
   private(set) var practiceID: UUID?
   /// Set while the open practice has no library entry yet.
   private(set) var newPractice: NewPractice?
+  private var lineRevision: String?
   var lastMetric = ChartMetric.pitch
   /// A word tapped to explore it. Never the word a retry is checked on.
   var exploredWord: Int?
@@ -86,8 +87,9 @@ final class AppState {
   }
 
   /// The practice is kept only once its first take is saved.
-  func start(_ practice: NewPractice) {
+  func start(_ practice: NewPractice, lineRevision: String? = nil) {
     leavePractice()
+    self.lineRevision = lineRevision
     practiceID = UUID()
     newPractice = practice
     model.close()
@@ -101,6 +103,7 @@ final class AppState {
       leavePractice()
       practiceID = draft.sessionID
       newPractice = draft.newPractice
+      lineRevision = draft.lineRevision
       path = [.practice]
     }
   }
@@ -115,6 +118,11 @@ final class AppState {
 
   func use(_ take: PracticeSession) {
     player.stop()
+    if let partial = pendingPartial,
+      session?.completeTakes.contains(where: { $0.id == take.id }) == true
+    {
+      acknowledgedPartial = partial.id
+    }
     if take.id != model.selectedTakeID { endUndo() }
     exploredWord = nil
     model.selectedTakeID = take.id
@@ -128,7 +136,9 @@ final class AppState {
     recorder.message = nil
     endUndo()
     exploredWord = nil
+    acknowledgedPartial = nil
     practiceID = nil
+    lineRevision = nil
     newPractice = nil
   }
 
@@ -201,9 +211,23 @@ final class AppState {
     return value
   }
 
-  /// The current take and its reference, ready to draw. Nil when the words can't be matched.
+  /// The original Playback route survives switching sides, including pushes to Charts or
+  /// Transcripts. Never fall back to Current for an inspected take that vanished.
+  var inspectedTake: PracticeSession? {
+    for case .playback(let id) in path.reversed() {
+      guard id != session?.mimicReference?.take.id else { return take }
+      return session?.completeTakes.first { $0.id == id }
+    }
+    return take
+  }
+
+  func exploredInComparison(_ index: Int?) {
+    if inspectedTake?.id == take?.id { exploredWord = index }
+  }
+
+  /// The inspected take and its reference, ready to draw.
   var comparisonData: ComparisonData? {
-    guard let reference = session?.mimicReference?.take, let take,
+    guard let reference = session?.mimicReference?.take, let take = inspectedTake,
       let comparison = comparison(with: take)
     else { return nil }
     let key = MatchKey(reference: reference.id, take: take.id, changes: modelChanges)
@@ -228,7 +252,7 @@ final class AppState {
     guard startMode != .direct, let url = session?.mimicReference?.take.audioURL else {
       return false
     }
-    return !FileManager.default.fileExists(atPath: url.path)
+    return !FileManager.default.isReadableFile(atPath: url.path)
   }
 
   func recordTake() {
@@ -238,7 +262,8 @@ final class AppState {
     recorder.record(
       TakeRequest(
         sessionID: practiceID, newPractice: session == nil ? newPractice : nil, start: startMode,
-        reference: session?.mimicReference.map { SoundClip(reference: $0) }, target: target))
+        reference: session?.mimicReference.map { SoundClip(reference: $0) }, target: target,
+        lineRevision: lineRevision))
     if recorder.isBusy {
       endUndo()
       exploredWord = nil
@@ -257,7 +282,7 @@ final class AppState {
   /// The first take turned a line or free speech into a practice, so Back leads to Library.
   func takeSaved() {
     guard newPractice != nil, session != nil else { return }
-    if newPractice != .freeSpeech { UserDefaults.standard.removeObject(forKey: LineDraft.key) }
+    lineRevision = nil
     newPractice = nil
     // The screen stays the same, so nothing should slide in.
     var still = Transaction()
@@ -308,10 +333,18 @@ final class AppState {
 
   // MARK: - The insight
 
+  private var acknowledgedPartial: UUID?
+
+  var pendingPartial: PracticeSession? {
+    guard let session, let latest = session.takes.last, session.isPartial(latest.id),
+      latest.id != acknowledgedPartial else { return nil }
+    return latest
+  }
+
   var insight: PracticeInsight? {
     // Practice explains a take that stopped early first. Advice that isn't on screen must not
     // become the aim of the next take.
-    guard let session, let take, session.takes.last.map({ !session.isPartial($0.id) }) ?? true
+    guard let session, let take, pendingPartial == nil
     else { return nil }
     let skips = skipped[skipKey(take)] ?? []
     return InsightPicker.insight(
@@ -367,8 +400,8 @@ final class AppState {
   /// The recording that isn't saved yet, opened from its own file.
   private(set) var unsaved: (clip: SoundClip, levels: [Float])?
 
-  func loadUnsaved() async {
-    guard let draft, unsaved?.clip.id != draft.id else { return }
+  func loadUnsaved(reload: Bool = false) async {
+    guard let draft, reload || unsaved?.clip.id != draft.id else { return }
     let url = recorder.audioURL(draft)
     guard
       let audio = await Task.detached(operation: { try? AudioImportService.waveform(from: url) })

@@ -23,7 +23,7 @@ struct RecordPanel: View {
           .background(Studio.background)
       case .recording:
         LivePanel(
-          input: recorder.inputName, inputSymbol: "mic", onStop: recorder.stop,
+          input: recorder.inputName, elapsed: recorder.elapsed, onStop: recorder.stop,
           onDiscard: { confirmsDiscard = true })
       default: panel
       }
@@ -89,11 +89,15 @@ struct RecordPanel: View {
         ) {}
       case .recording: EmptyView()
       case .ready, .saving:
-        // At the largest text sizes these scroll with the page, so the button leaves room to read.
-        if !size.isAccessibilitySize { StartChoice() }
+        if size.isAccessibilitySize {
+          if let session = app.session, session.isMimic { ModePicker(session: session) }
+        } else {
+          StartChoice()
+        }
         PanelControl(
           title: "Record take", symbol: "mic.fill", style: .record, action: app.recordTake
         ) {}
+        .accessibilityValue(app.startMode.sequenceDescription)
         .disabled(!model.canRecordTake || app.needsMissingReference)
       }
     }
@@ -124,8 +128,14 @@ struct StartChoice: View {
 
   private var caption: String {
     guard let session = app.session else { return "Your first saved take creates this practice." }
-    return switch session.start {
-    case .direct: "No playback or countdown."
+    return session.start.sequenceDescription
+  }
+}
+
+extension PracticeStart {
+  var sequenceDescription: String {
+    switch self {
+    case .direct: "Record immediately."
     case .listenAndRepeat: "Reference, then a 2-second countdown."
     case .speakAlong: "2-second countdown, then speak along."
     }
@@ -135,13 +145,20 @@ struct StartChoice: View {
 /// Stop in the same place as the microphone, with the live input named above it.
 struct LivePanel: View {
   let input: String
-  let inputSymbol: String
+  var inputSymbol = "mic"
+  var elapsed: TimeInterval?
+  @Environment(\.dynamicTypeSize) private var size
   let onStop: () -> Void
   let onDiscard: () -> Void
 
   var body: some View {
     VStack(spacing: 8) {
-      Label(input, systemImage: inputSymbol).font(.subheadline).foregroundStyle(Studio.secondary)
+      if size.isAccessibilitySize, let elapsed {
+        Text(Phone.clock(elapsed)).font(.caption.monospacedDigit())
+          .accessibilityLabel("Recording, \(Phone.spoken(elapsed)), \(input)")
+      } else {
+        Label(input, systemImage: inputSymbol).font(.subheadline).foregroundStyle(Studio.secondary)
+      }
       PanelControl(title: "Stop", symbol: "stop.fill", style: .live, action: onStop) {
         TextButton(title: "Discard…", role: .destructive, action: onDiscard)
       }
@@ -167,6 +184,7 @@ private struct PanelControl<Side: View>: View {
       VStack(spacing: 4) {
         Button(action: action) {
           Label(title, systemImage: symbol).fontWeight(.semibold).foregroundStyle(ink)
+            .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 64)
             .background(fill, in: Capsule())
         }
@@ -260,9 +278,13 @@ private struct ModePicker: View {
       }
     } label: {
       HStack(spacing: 8) {
-        Text("Mode").foregroundStyle(Studio.secondary)
-        if size.isAccessibilitySize { Spacer(minLength: 0) }
-        Text(session.start.title).fontWeight(.semibold).foregroundStyle(Studio.accent)
+        if size.isAccessibilitySize {
+          Text("Mode · \(session.start.title)").font(.callout.weight(.semibold))
+            .foregroundStyle(Studio.accent).lineLimit(1).minimumScaleFactor(0.48)
+        } else {
+          Text("Mode").foregroundStyle(Studio.secondary)
+          Text(session.start.title).fontWeight(.semibold).foregroundStyle(Studio.accent)
+        }
         Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
           .foregroundStyle(Studio.accent)
       }
@@ -273,12 +295,12 @@ private struct ModePicker: View {
     }
     .menuOrder(.fixed)
     .accessibilityLabel("Mode")
-    .accessibilityValue(session.start.title)
+    .accessibilityValue("\(session.start.title). \(session.start.sequenceDescription)")
   }
 
   private func detail(_ start: PracticeStart) -> String {
     switch start {
-    case .direct: "No playback or countdown"
+    case .direct: "Record immediately"
     case .listenAndRepeat: "Listen, count down, then speak"
     case .speakAlong: "Count down, then speak with the clip"
     }
@@ -290,6 +312,7 @@ private struct ModePicker: View {
 /// What is happening right now, in place of the players.
 struct LiveCards: View {
   @Environment(AppState.self) private var app
+  @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
     let recorder = app.recorder
@@ -314,6 +337,10 @@ struct LiveCards: View {
         ReferenceCard(clip: reference, note: nil)
       }
       RecordingCard()
+      if size.isAccessibilitySize {
+        Label(recorder.inputName, systemImage: "mic").font(.subheadline)
+          .foregroundStyle(Studio.secondary).padding(.horizontal, 8)
+      }
     case .saving:
       NoticeCard(
         symbol: "clock", title: "Saving take…",

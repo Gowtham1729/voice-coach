@@ -106,7 +106,7 @@ struct WordBars: View {
       .font(.subheadline).foregroundStyle(Studio.secondary)
       .padding(.bottom, 4)
       ForEach(data.words) { word in
-        row(word)
+        row(word).id(word.id)
         if kind == .timing, let pause = word.pause, max(pause.reference, pause.take) >= 0.1 {
           pauseRow(pause)
         }

@@ -179,7 +179,8 @@ enum InsightPicker {
       title = "“\(word)” changed, and went past the reference."
       detail = "Try something between \(sourceName) and \(name)."
     case .withinNoise:
-      title = "About the same as \(sourceName)."
+      title =
+        target.kind == .pitch ? "Similar pitch on “\(word)”" : "Similar emphasis on “\(word)”"
       detail = nil
     case .otherWay:
       title = "“\(word)” changed, but not toward the reference."

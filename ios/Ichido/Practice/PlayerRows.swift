@@ -21,7 +21,8 @@ struct PlayButton: View {
 
   private func action(_ isPlaying: Bool) -> String {
     if isPlaying { return "Pause" }
-    return app.player.isActive(clip) && app.player.time > 0 ? "Resume" : verb
+    guard app.player.isActive(clip), app.player.time > 0 else { return verb }
+    return clip.isAtEnd(app.player.time) ? "Replay" : "Resume"
   }
 }
 
@@ -47,26 +48,42 @@ struct PlayerRow: View {
   let clip: SoundClip
 
   var body: some View {
-    let isMissing = !FileManager.default.fileExists(atPath: clip.url.path)
-    let layout =
-      size.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-      : AnyLayout(HStackLayout(spacing: 8))
-    layout {
-      HStack(spacing: 8) {
-        PlayButton(clip: clip).disabled(isMissing)
-        title(isMissing: isMissing)
-        if !size.isAccessibilitySize {
-          SeekableWave(clip: clip).padding(.leading, 12).disabled(isMissing)
+    let isMissing = !clip.isAvailable
+    ViewThatFits(in: .horizontal) {
+      if !size.isAccessibilitySize {
+        HStack(spacing: 8) {
+          PlayButton(clip: clip).disabled(isMissing)
+          title(isMissing: isMissing)
+          SeekableWave(clip: clip).frame(minWidth: 72).disabled(isMissing)
+          tools(isMissing)
         }
       }
-      if size.isAccessibilitySize { SeekableWave(clip: clip).disabled(isMissing) }
-      HStack(spacing: 8) {
-        if clip.isReference { SpeedMenu() }
-        expandButton.disabled(isMissing)
+      VStack(alignment: .leading, spacing: 0) {
+        ViewThatFits(in: .horizontal) {
+          HStack {
+            PlayButton(clip: clip).disabled(isMissing)
+            title(isMissing: isMissing)
+            Spacer(minLength: 0)
+            tools(isMissing)
+          }
+          VStack(alignment: .leading) {
+            HStack {
+              PlayButton(clip: clip).disabled(isMissing)
+              title(isMissing: isMissing)
+            }
+            tools(isMissing)
+          }
+        }
+        if !isMissing { SeekableWave(clip: clip) }
       }
     }
     .frame(minHeight: 54)
+  }
+
+  @ViewBuilder
+  private func tools(_ isMissing: Bool) -> some View {
+    if clip.isReference { SpeedMenu().disabled(isMissing) }
+    expandButton.disabled(isMissing)
   }
 
   private func title(isMissing: Bool) -> some View {
@@ -97,26 +114,27 @@ struct PlayerRow: View {
   }
 }
 
-/// "0:02.1" at rest, "0:01.1 / 0:02.6" once it has moved.
+/// Use the same space for elapsed time and duration so the seek target never moves.
 struct ClipTime: View {
   @Environment(AppState.self) private var app
   let clip: SoundClip
 
   var body: some View {
     let isActive = app.player.isActive(clip)
-    Text(
-      isActive
-        ? "\(Phone.clock(app.player.time)) / \(Phone.clock(clip.duration))"
-        : Phone.clock(clip.duration)
-    )
-    .font(.subheadline.monospacedDigit())
-    .foregroundStyle(Studio.secondary)
-    .lineLimit(1)
-    // Read when asked, never while a short clip plays.
-    .accessibilityLabel(
-      isActive
-        ? "\(Phone.spoken(app.player.time)) of \(Phone.spoken(clip.duration))"
-        : "Length \(Phone.spoken(clip.duration))")
+    Text(Phone.clock(clip.duration))
+      .hidden()
+      .overlay(alignment: .leading) {
+        Text(Phone.clock(isActive ? app.player.time : clip.duration))
+      }
+      .font(.subheadline.monospacedDigit())
+      .foregroundStyle(Studio.secondary)
+      .lineLimit(1)
+      .accessibilityElement(children: .ignore)
+      // Read when asked, never while a short clip plays.
+      .accessibilityLabel(
+        isActive
+          ? "\(Phone.spoken(app.player.time)) of \(Phone.spoken(clip.duration))"
+          : "Length \(Phone.spoken(clip.duration))")
   }
 }
 
@@ -208,7 +226,7 @@ struct SequenceButton: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(isPlaying ? "Stop playback" : spokenTitle ?? title)
-    .disabled(!items.allSatisfy { FileManager.default.fileExists(atPath: $0.clip.url.path) })
+    .disabled(!items.allSatisfy { $0.clip.isAvailable })
   }
 }
 

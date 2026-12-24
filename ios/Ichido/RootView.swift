@@ -14,6 +14,14 @@ struct RootView: View {
         .navigationDestination(for: Route.self) { screen($0) }
     }
     .modifier(ErrorAlert())
+    .alert("Playback unavailable", isPresented: Binding(
+      get: { app.player.playbackError != nil },
+      set: { if !$0 { app.player.playbackError = nil } })
+    ) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(app.player.playbackError ?? "")
+    }
     .onChange(of: model.destination) { _, destination in app.follow(destination) }
     .onChange(of: model.isCapturingMimicReference) { _, isCapturing in
       app.deviceAudioChanged(isCapturing: isCapturing)

@@ -12,6 +12,7 @@ struct TakeRequest {
   var start: PracticeStart = .direct
   var reference: SoundClip?
   var target: TargetFocus?
+  var lineRevision: String?
 }
 
 /// How asking for the microphone went. Tests replace it.
@@ -59,6 +60,7 @@ final class TakeRecorder {
   private(set) var inputName = ""
   /// Recordings that still need saving, oldest first.
   private(set) var drafts: [TakeDraft] = []
+  private(set) var needsRecoveryRetry = false
   /// Set when saving failed, so the app can show the draft.
   var failedDraftID: UUID?
   /// Set when Retry saving failed too.
@@ -94,13 +96,7 @@ final class TakeRecorder {
     model.recorder.onSystemStop = stop
     model.recorder.onRecordingInterrupted = stop
     // Without a readable library a draft can't be matched to it, so nothing is touched.
-    if !model.libraryLoadFailed {
-      drafts = store.recoverAll().filter { draft in
-        let isSaved = model.sessions.contains { $0.takes.contains { $0.id == draft.id } }
-        if isSaved { store.remove(draft.id) }
-        return !isSaved
-      }
-    }
+    recoverDrafts()
     refreshAccess()
     usesHeadphones = model.recorder.usesHeadphones
     NotificationCenter.default.addObserver(
@@ -112,6 +108,20 @@ final class TakeRecorder {
         self.inputName = self.model.recorder.inputName
       }
     }
+  }
+
+  func recoverDrafts() {
+    guard phase == .ready, !model.libraryLoadFailed else { return }
+    let recovery = store.recoverAll()
+    needsRecoveryRetry = recovery.needsRetry
+    for draft in recovery.drafts {
+      if model.sessions.contains(where: { $0.takes.contains { $0.id == draft.id } }) {
+        store.remove(draft.id)
+      } else if !drafts.contains(where: { $0.id == draft.id }) {
+        drafts.append(draft)
+      }
+    }
+    drafts.sort { $0.createdAt < $1.createdAt }
   }
 
   var isBusy: Bool { phase != .ready }
@@ -196,7 +206,8 @@ final class TakeRecorder {
     phase = .starting
     let draft = TakeDraft(
       id: UUID(), sessionID: request.sessionID, createdAt: Date(),
-      newPractice: request.newPractice, style: request.start.style, target: request.target,
+      newPractice: request.newPractice, lineRevision: request.lineRevision,
+      style: request.start.style, target: request.target,
       localeIdentifier: model.localeForTake(in: request.sessionID)?.identifier)
     self.draft = draft
     run = Task { [weak self] in
@@ -382,6 +393,7 @@ final class TakeRecorder {
     let result = await model.saveTake(draft, recording: store.audioURL(draft.id))
     switch result {
     case .saved:
+      LineDraft.clearIfSaved(draft)
       store.remove(draft.id)
       drafts.removeAll { $0.id == draft.id }
       savedTakeID = draft.id

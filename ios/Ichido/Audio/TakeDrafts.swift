@@ -11,6 +11,7 @@ struct TakeDraft: Codable, Identifiable, Equatable {
   let createdAt: Date
   /// Set when the first take also creates its practice.
   var newPractice: NewPractice?
+  var lineRevision: String?
   var style: MimicStyle
   /// The suggestion that was on screen when recording started.
   var target: TargetFocus?
@@ -74,27 +75,74 @@ struct TakeDrafts {
     guard let data = try? Data(contentsOf: recordURL(id)) else { return nil }
     var draft = try? JSONDecoder().decode(TakeDraft.self, from: data)
     draft?.isPartial = FileManager.default.fileExists(atPath: openMarker(id).path)
-    return draft
+    return draft?.id == id ? draft : nil
   }
 
-  /// Recordings left from an earlier launch, oldest first. Only a folder without sound is removed.
-  func recoverAll() -> [TakeDraft] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-    return names.compactMap(UUID.init(uuidString:)).compactMap { id in
-      if !hasAudio(id), !WaveFile.closeAfterCrash(audioURL(id)) {
-        remove(id)
-        return nil
-      }
-      return read(id)
+  struct Recovery {
+    var drafts: [TakeDraft] = []
+    var needsRetry = false
+  }
+
+  /// Only an absent or verified empty file is disposable. Permission errors, damaged headers
+  /// and missing metadata can all leave useful audio behind.
+  func recoverAll() -> Recovery {
+    var result = Recovery()
+    let manager = FileManager.default
+    let names: [String]
+    do {
+      names = try manager.contentsOfDirectory(atPath: root.path)
+    } catch CocoaError.fileReadNoSuchFile {
+      return result
+    } catch {
+      result.needsRetry = true
+      return result
     }
-    .sorted { $0.createdAt < $1.createdAt }
+    for id in names.compactMap(UUID.init(uuidString:)) {
+      let url = audioURL(id)
+      do {
+        let info = try manager.attributesOfItem(atPath: url.path)
+        if info[.type] as? FileAttributeType == .typeRegular, info[.size] as? Int == 0 {
+          remove(id)
+          continue
+        }
+      } catch CocoaError.fileReadNoSuchFile {
+        remove(id)
+        continue
+      } catch {
+        result.needsRetry = true
+        continue
+      }
+      guard let draft = read(id), hasAudio(id) || repair(url) else {
+        result.needsRetry = true
+        continue
+      }
+      result.drafts.append(draft)
+    }
+    result.drafts.sort { $0.createdAt < $1.createdAt }
+    return result
+  }
+
+  /// A crash can leave length fields unset. Verify a separate copy before replacing the original.
+  private func repair(_ original: URL) -> Bool {
+    let copy = original.deletingLastPathComponent().appendingPathComponent("repair.wav")
+    let manager = FileManager.default
+    defer { try? manager.removeItem(at: copy) }
+    do {
+      try Data(contentsOf: original).write(to: copy, options: .atomic)
+      guard WaveFile.closeAfterCrash(copy), try AVAudioFile(forReading: copy).length > 0
+      else { return false }
+      try Data(contentsOf: copy).write(to: original, options: .atomic)
+      return true
+    } catch {
+      return false
+    }
   }
 }
 
 /// A WAV file learns its length only when it is closed. After a crash it says it is empty, although
 /// the sound is there.
 enum WaveFile {
-  /// Writes the real length into the file. Returns false when there is no sound to save.
+  /// Writes the real length into the file. A failure does not tell us whether the audio is empty.
   static func closeAfterCrash(_ url: URL) -> Bool {
     guard let file = try? FileHandle(forUpdating: url) else { return false }
     defer { try? file.close() }

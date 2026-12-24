@@ -158,6 +158,7 @@ struct WriteLineScreen: View {
       .card()
     }
     .navigationTitle("Write a line")
+    .onChange(of: line) { UserDefaults.standard.removeObject(forKey: LineDraft.revisionKey) }
     .onAppear { isFocused = line.isEmpty }
     .bottomAction {
       VStack(spacing: 8) {
@@ -173,7 +174,9 @@ struct WriteLineScreen: View {
         .frame(minHeight: 44)
         Button {
           isFocused = false
-          app.start(.line(draft.text))
+          let revision = UUID().uuidString
+          UserDefaults.standard.set(revision, forKey: LineDraft.revisionKey)
+          app.start(.line(draft.text), lineRevision: revision)
         } label: {
           Text("Continue").fontWeight(.semibold).frame(maxWidth: .infinity)
         }
@@ -187,6 +190,17 @@ struct WriteLineScreen: View {
 /// A sentence to read, from 1 to 30 words.
 struct LineDraft {
   static let key = "ichido.lineDraft"
+  static let revisionKey = "ichido.lineRevision"
+
+  static func clearIfSaved(_ draft: TakeDraft, defaults: UserDefaults = .standard) {
+    guard let line = draft.newPractice?.line, let revision = draft.lineRevision,
+      defaults.string(forKey: revisionKey) == revision,
+      LineDraft(defaults.string(forKey: key) ?? "").text == line
+    else { return }
+    defaults.removeObject(forKey: key)
+    defaults.removeObject(forKey: revisionKey)
+  }
+
   static let limit = 30
   let text: String
   let words: Int

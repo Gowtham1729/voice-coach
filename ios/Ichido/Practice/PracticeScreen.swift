@@ -57,7 +57,10 @@ struct PracticeScreen: View {
     case .ready, .starting, .saving: break
     }
     if let session = app.session {
-      return session.hidesWords ? "Practice" : model.safeTitle(of: session)
+      guard !session.hidesWords else { return "Practice" }
+      let name = model.safeTitle(of: session)
+      let sentence = session.mimicReference?.take.transcription?.text ?? session.prompt
+      return name == sentence || name == String(sentence.prefix(80)) ? "Practice" : name
     }
     return app.newPractice == .freeSpeech ? "Free speech" : "Your line"
   }
@@ -73,12 +76,21 @@ struct PracticeScreen: View {
         {
           OlderTakeRow(session: session, take: take)
         }
-        SentenceCard()
+        SentenceCard().id("sentence")
         if app.recorder.isBusy {
           LiveCards()
         } else {
           ReadyCards()
         }
+      }
+      .onChange(of: app.recorder.isBusy) { _, busy in
+        if busy { reader.scrollTo("sentence", anchor: .top) }
+      }
+      .onChange(of: app.canUndo(.check)) { _, available in
+        if available { reader.scrollTo(Skippable.check, anchor: .top) }
+      }
+      .onChange(of: app.canUndo(.suggestion)) { _, available in
+        if available { reader.scrollTo(Skippable.suggestion, anchor: .top) }
       }
       .onChange(of: app.recorder.savedTakeID) { _, saved in
         guard let saved else { return }
@@ -89,8 +101,10 @@ struct PracticeScreen: View {
             argument: session.isPartial(saved)
               ? "\(name) stopped early. Audio saved." : "\(name) saved")
         }
-        // Once per take, so a long sentence doesn't hide what was just made.
-        withAnimation(reducesMotion ? nil : .default) { reader.scrollTo("latest", anchor: .bottom) }
+        // Move only enough to reveal coaching. Never scroll to the history links.
+        withAnimation(reducesMotion ? nil : .default) {
+          reader.scrollTo("feedback", anchor: size.isAccessibilitySize ? .top : nil)
+        }
       }
     }
     .safeAreaInset(edge: .bottom, spacing: 0) { RecordPanel() }
@@ -100,7 +114,6 @@ struct PracticeScreen: View {
 /// Everything under the sentence while the microphone is off.
 private struct ReadyCards: View {
   @Environment(AppState.self) private var app
-  @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
     if app.recorder.microphoneIsDenied {
@@ -115,10 +128,10 @@ private struct ReadyCards: View {
         text: "Choose Direct to keep recording. Your takes are still here.")
     }
     if let session = app.session {
-      if let partial = session.takes.last, session.isPartial(partial.id) {
-        PartialCard(session: session, take: partial)
+      if let partial = app.pendingPartial {
+        PartialCard(session: session, take: partial).id("feedback")
       } else {
-        InsightCard(session: session)
+        InsightCard(session: session).id("feedback")
       }
       if session.start == .speakAlong, !app.recorder.usesHeadphones, !app.isCoaching {
         NoticeCard(
@@ -129,7 +142,6 @@ private struct ReadyCards: View {
       if !app.pair.isEmpty { PlayerCard(session: session) }
       if !session.takes.isEmpty { links(session) }
     }
-    if size.isAccessibilitySize { StartChoice().card() }
   }
 
   private func links(_ session: CoachingSession) -> some View {
@@ -143,7 +155,6 @@ private struct ReadyCards: View {
       }
     }
     .padding(.horizontal, 8)
-    .id("latest")
   }
 
   private func link(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
@@ -197,6 +208,9 @@ private struct PartialCard: View {
     VStack(alignment: .leading, spacing: 6) {
       Label("\(clip.name) stopped early", systemImage: "phone.down").font(.title3.weight(.semibold))
       Text(text).font(.subheadline).foregroundStyle(Studio.secondary)
+      if let current = app.take {
+        TextButton(title: "Continue with \(session.name(of: current.id))") { app.use(current) }
+      }
       Spread {
         SequenceButton(title: "Play \(clip.name)", id: "partial", items: [SoundItem(clip: clip)])
         Spacer(minLength: 0)
