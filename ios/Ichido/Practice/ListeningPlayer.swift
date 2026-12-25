@@ -105,7 +105,7 @@ struct ListeningPlayer: View {
   }
 
   private var picker: some View {
-    Picker("Listen to", selection: Binding(get: { source }, set: change)) {
+    Picker("Listen to", selection: Binding(get: { source }, set: { change($0) })) {
       Text(pair.first?.isReference == true ? "Reference" : "Previous").tag(ListenTo.original)
       Text(pair.first?.isReference == true ? "You" : "Selected").tag(ListenTo.recording)
       Text("Both").tag(ListenTo.both)
