@@ -199,7 +199,7 @@ private struct WordSection: View {
         }
         if !isHidden {
           Divider()
-          LinkRow(title: "Word comparison", symbol: "text.word.spacing") {
+          LinkRow(title: "Compare", symbol: "text.word.spacing") {
             app.path.append(.wordComparison(match.referenceIndex))
           }
         }

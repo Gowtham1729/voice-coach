@@ -17,10 +17,29 @@ struct ComparisonData {
     var referenceLength: Double { reference.upperBound - reference.lowerBound }
     var takeLength: Double { take.upperBound - take.lowerBound }
 
+    /// Round each displayed value before subtraction so the summaries agree with the bars.
+    var lengthChange: Int {
+      Int((takeLength * 1000).rounded()) - Int((referenceLength * 1000).rounded())
+    }
+
+    var emphasisChange: Int? {
+      guard let referenceEmphasis, let takeEmphasis else { return nil }
+      return Int(takeEmphasis.rounded()) - Int(referenceEmphasis.rounded())
+    }
+
     static func == (left: Word, right: Word) -> Bool { left.id == right.id }
   }
 
   let words: [Word]
+  let alignment: MimicComparison
+
+  func word(at time: Double, reference: Bool) -> Word? {
+    words.last { (reference ? $0.reference : $0.take).lowerBound <= time } ?? words.first
+  }
+
+  func time(_ seconds: Double, fromReference: Bool) -> Double {
+    alignment.matchingTime(seconds, fromReference: fromReference)
+  }
   let referencePitch: [[TimePoint]]
   /// On the reference's timeline, so both lines are at the same word.
   let takePitch: [[TimePoint]]
@@ -30,6 +49,7 @@ struct ComparisonData {
   /// Nil when the words of the two recordings can't be matched reliably.
   init?(reference: PracticeSession, take: PracticeSession, comparison: MimicComparison) {
     guard comparison.correspondenceReliable else { return nil }
+    alignment = comparison
     let pairs = comparison.pairs
     words = pairs.enumerated().map { index, pair in
       var word = Word(

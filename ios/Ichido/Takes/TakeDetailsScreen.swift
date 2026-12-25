@@ -109,7 +109,7 @@ struct TranscriptCard: View {
     ]
     if isReference { parts.append("Word comparisons will change too.") }
     if model.isSwitchingLanguage(of: session) {
-      parts.append("Later takes in this practice will also use \(model.settingsLanguage).")
+      parts.append("Later recordings in this practice will also use \(model.settingsLanguage).")
     }
     return parts.joined(separator: " ")
   }
@@ -148,7 +148,7 @@ struct MeasurementsScreen: View {
         Section {
           measurement(
             "Typical pitch", metrics.medianPitchHz.map { "\(Int($0.rounded())) Hz" },
-            "The middle of your pitch in this take.")
+            "The middle of your pitch in this recording.")
           measurement(
             "Pitch range", metrics.pitchRangeSemitones.map { "\(number($0)) semitones" },
             "How far your voice moved between low and high.")

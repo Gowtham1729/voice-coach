@@ -143,6 +143,11 @@ struct SeekableWave: View {
   let clip: SoundClip
   var barWidth: CGFloat = 2
   var spacing: CGFloat = 1.5
+  var onSeek: ((Double) -> Void)?
+
+  private func seek(_ seconds: Double) {
+    if let onSeek { onSeek(seconds) } else { app.player.seek(clip, to: seconds) }
+  }
 
   var body: some View {
     let isActive = app.player.isActive(clip)
@@ -156,12 +161,12 @@ struct SeekableWave: View {
     .frame(height: 28)
     // Easier to touch than it looks.
     .padding(.vertical, 8)
-    .modifier(TimeDrag(duration: clip.duration) { app.player.seek(clip, to: $0) })
+    .modifier(TimeDrag(duration: clip.duration) { seek($0) })
     .accessibilityElement()
     .accessibilityLabel("Position in \(clip.isReference ? "reference" : clip.name)")
     .accessibilityValue("\(Phone.spoken(time)) of \(Phone.spoken(clip.duration))")
     .accessibilityAdjustableAction { direction in
-      app.player.seek(clip, to: time + (direction == .increment ? 0.5 : -0.5))
+      seek(time + (direction == .increment ? 0.5 : -0.5))
     }
   }
 }
@@ -205,6 +210,7 @@ struct SequenceButton: View {
   let id: String
   let items: [SoundItem]
   var onStart: (() -> Void)?
+  var symbol = "play.fill"
 
   var body: some View {
     let isPlaying = app.player.isPlaying(label: id)
@@ -213,7 +219,7 @@ struct SequenceButton: View {
       app.player.toggle(items, label: id)
     } label: {
       VStack(alignment: .leading, spacing: 2) {
-        Label(isPlaying ? "Stop" : title, systemImage: isPlaying ? "stop.fill" : "play.fill")
+        Label(isPlaying ? "Stop" : title, systemImage: isPlaying ? "stop.fill" : symbol)
           .fontWeight(.medium)
           .foregroundStyle(Studio.accent)
         if let caption {
@@ -227,58 +233,5 @@ struct SequenceButton: View {
     .buttonStyle(.plain)
     .accessibilityLabel(isPlaying ? "Stop playback" : spokenTitle ?? title)
     .disabled(!items.allSatisfy { $0.clip.isAvailable })
-  }
-}
-
-/// The recordings on Practice, one row each, and one button for both.
-struct PlayerCard: View {
-  @Environment(AppState.self) private var app
-  let session: CoachingSession
-
-  private let pairID = "both"
-
-  var body: some View {
-    let clips = app.pair.compactMap { app.clip($0.id) }
-    VStack(alignment: .leading, spacing: 0) {
-      ForEach(clips, id: \.id) { clip in
-        PlayerRow(clip: clip)
-        if clip.id != clips.last?.id || clips.count == 2 { Divider() }
-      }
-      if clips.count == 2 { footer(clips) }
-    }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 6)
-    .frame(maxWidth: .infinity)
-    .studioCard(cornerRadius: Phone.cardRadius)
-  }
-
-  private func footer(_ clips: [SoundClip]) -> some View {
-    let player = app.player
-    let isActive = player.label == pairID
-    return Spread {
-      if isActive, let current = player.current {
-        HStack(spacing: 8) {
-          Text("\(player.index + 1) of \(player.items.count)").fontWeight(.semibold)
-          Text(
-            player.next.map { "\(current.clip.name), then \($0.clip.name)" } ?? current.clip.name
-          )
-          .foregroundStyle(Studio.secondary)
-        }
-        .font(.subheadline)
-        .accessibilityElement(children: .combine)
-        Spacer(minLength: 0)
-        TextButton(title: "Stop", symbol: "stop.fill") { player.stop() }
-          .accessibilityLabel("Stop playback")
-      } else {
-        SequenceButton(
-          title: "Play both clips",
-          spokenTitle: "Play \(clips[0].name), then \(clips[1].name)", id: pairID,
-          items: clips.map { SoundItem(clip: $0) })
-        Spacer(minLength: 0)
-        Text("\(clips[0].name) → \(clips[1].name)").font(.subheadline)
-          .foregroundStyle(Studio.secondary).accessibilityHidden(true)
-      }
-    }
-    .frame(minHeight: 46)
   }
 }

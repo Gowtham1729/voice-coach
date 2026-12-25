@@ -19,7 +19,7 @@ struct SaveTakeScreen: View {
           Phone.warning
         )
         .accessibilityHidden(true)
-        Text(isSafe ? "This take isn’t saved yet" : "Take not saved").font(.title2.bold())
+        Text(isSafe ? "This recording isn’t saved yet" : "Recording not saved").font(.title2.bold())
         Text(explanation(hasAudio: hasAudio, isSafe: isSafe)).foregroundStyle(Studio.secondary)
         if let clip = app.unsaved?.clip, clip.id == draft.id, hasAudio {
           Divider()
@@ -28,7 +28,7 @@ struct SaveTakeScreen: View {
       }
       .card()
       if app.session?.takes.isEmpty == false {
-        Text("Your previous takes are still saved.").foregroundStyle(Studio.secondary)
+        Text("Your previous recordings are still saved.").foregroundStyle(Studio.secondary)
           .padding(.horizontal, 8)
       }
     }
@@ -55,20 +55,20 @@ struct SaveTakeScreen: View {
           .alert("Still can’t open this recording", isPresented: $openingFailed) {
             Button("OK", role: .cancel) {}
           } message: {
-            Text("Try again later. Discarding this take deletes the recording.")
+            Text("Try again later. Discarding deletes this recording.")
           }
         }
-        TextButton(title: "Discard take…", role: .destructive) { confirmsDiscard = true }
+        TextButton(title: "Discard recording…", role: .destructive) { confirmsDiscard = true }
       }
     }
-    .alert("Discard this take?", isPresented: $confirmsDiscard) {
-      Button("Discard take", role: .destructive) { discard() }
+    .alert("Discard this recording?", isPresented: $confirmsDiscard) {
+      Button("Discard recording", role: .destructive) { discard() }
       Button("Cancel", role: .cancel) {}
     } message: {
       Text("The recording will be deleted. You can’t undo this.")
     }
-    .alert("Take not saved", isPresented: $confirmsLeaving) {
-      Button("Discard take", role: .destructive) {
+    .alert("Recording not saved", isPresented: $confirmsLeaving) {
+      Button("Discard recording", role: .destructive) {
         discard()
         app.path = []
       }

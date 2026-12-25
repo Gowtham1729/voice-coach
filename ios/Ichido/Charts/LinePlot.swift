@@ -1,7 +1,7 @@
 import SwiftUI
 import VoiceCoachCore
 
-struct PlotLine {
+struct PlotLine: Equatable {
   /// Each segment is one unbroken stretch of voice. The space between them stays empty.
   let segments: [[TimePoint]]
   let color: Color
@@ -9,8 +9,17 @@ struct PlotLine {
 
   /// The measured value at a time, or nil where nothing was voiced.
   func value(at time: Double) -> Double? {
-    segments.joined().min { abs($0.time - time) < abs($1.time - time) }
-      .flatMap { abs($0.time - time) <= 0.06 ? $0.value : nil }
+    var nearest: TimePoint?
+    for segment in segments {
+      guard let first = segment.first, let last = segment.last,
+        time >= first.time - 0.06, time <= last.time + 0.06 else { continue }
+      for point in segment where abs(point.time - time) <= 0.06 {
+        if nearest.map({ abs(point.time - time) < abs($0.time - time) }) ?? true {
+          nearest = point
+        }
+      }
+    }
+    return nearest?.value
   }
 
   /// Splits a contour at pauses and at jumps that are tracking mistakes, not melody.
@@ -105,6 +114,28 @@ struct LinePlot: View {
   var cursor: Double?
 
   var body: some View {
+    PlotCurves(lines: lines, scale: scale, duration: duration)
+      .equatable()
+      .overlay {
+        if let cursor {
+          GeometryReader { geometry in
+            let width = geometry.size.width
+            let x = TimelineScale.x(for: cursor, duration: duration, width: width)
+            Rectangle().fill(Studio.ink).frame(width: 1.5).offset(x: min(x, width - 1.5))
+          }
+          .allowsHitTesting(false)
+        }
+      }
+  }
+}
+
+/// Only redraw the curves when their data or layout changes.
+private struct PlotCurves: View, Equatable {
+  let lines: [PlotLine]
+  let scale: PlotScale
+  let duration: Double
+
+  var body: some View {
     Canvas { context, size in
       for line in lines {
         for segment in line.segments {
@@ -121,12 +152,6 @@ struct LinePlot: View {
               lineWidth: 2.4, lineCap: line.isDashed ? .butt : .round, lineJoin: .round,
               dash: line.isDashed ? [5, 3.5] : []))
         }
-      }
-      if let cursor {
-        let x = TimelineScale.x(for: cursor, duration: duration, width: size.width)
-        context.fill(
-          Path(CGRect(x: min(x, size.width - 1.5), y: 0, width: 1.5, height: size.height)),
-          with: .color(Studio.ink))
       }
     }
   }

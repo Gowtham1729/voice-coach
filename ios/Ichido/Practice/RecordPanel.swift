@@ -18,10 +18,10 @@ struct RecordPanel: View {
       switch recorder.phase {
       case .ready where recorder.microphoneIsDenied: settingsButton
       case .saving:
-        Label(size.isAccessibilitySize ? "Saving take…" : "Microphone off", systemImage: "mic.slash")
+        Label(size.isAccessibilitySize ? "Saving…" : "Microphone off", systemImage: "mic.slash")
           .foregroundStyle(Studio.secondary)
           .lineLimit(1).minimumScaleFactor(0.6)
-          .accessibilityLabel("Microphone off. Saving take.")
+          .accessibilityLabel("Microphone off. Saving recording.")
           .frame(maxWidth: .infinity, minHeight: 80)
           .background(Studio.background)
       case .recording:
@@ -37,8 +37,8 @@ struct RecordPanel: View {
     .onChange(of: focusStep) { _, step in if step != nil { isFocused = true } }
     .frame(maxWidth: 640)
     .frame(maxWidth: .infinity)
-    .alert("Discard this take?", isPresented: $confirmsDiscard) {
-      Button("Discard take", role: .destructive) { recorder.discard() }
+    .alert("Discard this recording?", isPresented: $confirmsDiscard) {
+      Button("Discard recording", role: .destructive) { recorder.discard() }
       Button("Keep recording", role: .cancel) {}
     } message: {
       Text("The recording will be deleted. You can’t undo this.")
@@ -107,16 +107,13 @@ struct RecordPanel: View {
         ) {}
       case .recording: EmptyView()
       case .ready, .saving:
-        if size.isAccessibilitySize {
-          if let session = app.session, session.isMimic { ModePicker(session: session) }
-        } else {
-          StartChoice()
-        }
         PanelControl(
-          title: "Record take", symbol: "mic.fill", style: .record, action: app.recordTake
-        ) {}
-        .accessibilityValue(app.startMode.sequenceDescription)
-        .disabled(!model.canRecordTake || app.needsMissingReference)
+          title: "Record", symbol: "mic.fill", style: .record,
+          value: app.startMode.sequenceDescription,
+          disabled: !model.canRecordTake || app.needsMissingReference, action: app.recordTake
+        ) {
+          if let session = app.session, session.isMimic { ModePicker(session: session) }
+        }
       }
     }
     .controlPanel()
@@ -130,24 +127,6 @@ struct RecordPanel: View {
 
 extension EnvironmentValues {
   @Entry fileprivate var panelFocus: AccessibilityFocusState<Bool>.Binding?
-}
-
-/// How the next take starts, and the choice of it when there is a reference.
-struct StartChoice: View {
-  @Environment(AppState.self) private var app
-
-  var body: some View {
-    VStack(spacing: 8) {
-      if let session = app.session, session.isMimic { ModePicker(session: session) }
-      Text(caption).font(.subheadline).foregroundStyle(Studio.secondary)
-        .multilineTextAlignment(.center)
-    }
-  }
-
-  private var caption: String {
-    guard let session = app.session else { return "Your first saved take creates this practice." }
-    return session.start.sequenceDescription
-  }
 }
 
 extension PracticeStart {
@@ -185,7 +164,7 @@ struct LivePanel: View {
   }
 }
 
-/// A round button with its name below, or a full-width button when text is large.
+/// Keep the primary control within thumb reach, even with a short screen.
 private struct PanelControl<Side: View>: View {
   enum Style { case record, live, quiet }
 
@@ -194,42 +173,28 @@ private struct PanelControl<Side: View>: View {
   let title: String
   let symbol: String
   let style: Style
+  var value = ""
+  var disabled = false
   let action: () -> Void
   @ViewBuilder let side: Side
 
   var body: some View {
-    if size.isAccessibilitySize {
-      VStack(spacing: 4) {
-        Button(action: action) {
-          Label(title, systemImage: symbol).fontWeight(.semibold).foregroundStyle(ink)
-            .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 64)
-            .background(fill, in: Capsule())
-        }
-        .buttonStyle(PressStyle())
-        .panelFocus(focus)
-        side
-      }
-    } else {
+    let layout = size.isAccessibilitySize
+      ? AnyLayout(VStackLayout(spacing: 4))
+      : AnyLayout(HStackLayout(spacing: 12))
+    layout {
+      side
       Button(action: action) {
-        VStack(spacing: 6) {
-          Image(systemName: symbol)
-            .font(.system(size: 26, weight: .medium))
-            .foregroundStyle(ink)
-            .frame(width: 70, height: 70)
-            .background(fill, in: Circle())
-          Text(title).font(.callout.weight(.semibold)).foregroundStyle(Studio.ink)
-        }
-        .contentShape(Rectangle())
+        Label(title, systemImage: symbol)
+          .font(.headline).foregroundStyle(ink)
+          .lineLimit(1).minimumScaleFactor(0.65)
+          .frame(maxWidth: .infinity, minHeight: 54)
+          .background(fill, in: Capsule())
       }
       .buttonStyle(PressStyle())
-      .accessibilityLabel(title)
+      .disabled(disabled)
+      .accessibilityValue(value)
       .panelFocus(focus)
-      .frame(maxWidth: .infinity)
-      .overlay(alignment: .leading) {
-        side.multilineTextAlignment(.leading).frame(maxWidth: 96, alignment: .leading)
-          .padding(.bottom, 24)
-      }
     }
   }
 
@@ -296,23 +261,19 @@ private struct ModePicker: View {
       }
     } label: {
       HStack(spacing: 8) {
-        if size.isAccessibilitySize {
-          Text("Mode · \(session.start.title)").font(.callout.weight(.semibold))
-            .foregroundStyle(Studio.accent).lineLimit(1).minimumScaleFactor(0.48)
-        } else {
-          Text("Mode").foregroundStyle(Studio.secondary)
-          Text(session.start.title).fontWeight(.semibold).foregroundStyle(Studio.accent)
-        }
-        Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
+        Text(session.start == .direct ? "Starts immediately" : session.start.title)
+          .font(.callout.weight(.medium)).foregroundStyle(Studio.accent)
+          .lineLimit(1).minimumScaleFactor(0.55)
+        Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
           .foregroundStyle(Studio.accent)
       }
-      .padding(.horizontal, size.isAccessibilitySize ? 0 : 16)
+      .padding(.horizontal, size.isAccessibilitySize ? 0 : 6)
       .frame(minHeight: 44)
-      .background(size.isAccessibilitySize ? .clear : Phone.soft, in: Capsule())
+      .frame(maxWidth: .infinity)
       .contentShape(Rectangle())
     }
     .menuOrder(.fixed)
-    .accessibilityLabel("Mode")
+    .accessibilityLabel("Recording mode")
     .accessibilityValue("\(session.start.title). \(session.start.sequenceDescription)")
   }
 
@@ -354,9 +315,9 @@ struct LiveCards: View {
     case .saving:
       if !size.isAccessibilitySize {
         NoticeCard(
-          symbol: "clock", title: "Saving take…",
+          symbol: "clock", title: "Saving…",
           text: app.session?.takes.isEmpty == false
-            ? "Recording stopped. Your previous takes are saved." : "Recording stopped.")
+            ? "Your previous recordings are saved." : "Recording stopped.")
       }
     }
   }

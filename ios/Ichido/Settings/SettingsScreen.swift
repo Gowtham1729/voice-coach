@@ -23,7 +23,7 @@ struct SettingsScreen: View {
         Footnote("Used for new practices.")
       }
       Section {
-        Toggle("Ask before deleting a take", isOn: $confirmsDelete)
+        Toggle("Ask before deleting a recording", isOn: $confirmsDelete)
         Toggle("Hide words in Library", isOn: $hidesWords)
         Toggle("Name practices from transcripts", isOn: $namesPractices)
           .disabled(intelligence != .available && !namesPractices)
@@ -84,10 +84,10 @@ struct HowItWorksScreen: View {
         )
         ExplainerRow(
           "mic", "Listen, then record",
-          "Hear the reference, then say it yourself. Each saved attempt is a take.")
+          "Tap Record and say the line. Find your saved recordings in History.")
         ExplainerRow(
           "chart.xyaxis.line", "Hear the difference",
-          "Play the same word in both, look at the charts, and try one change in your next take.")
+          "Choose Reference, You or Both and tap Play. Open Compare to follow each word as you listen.")
       }
       .card()
       Text(

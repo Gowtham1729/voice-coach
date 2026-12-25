@@ -2,6 +2,7 @@
 
 The iPhone app in `ios/` is the Mac app's code with phone screens. For how it is built, read [AGENTS.md](../../AGENTS.md).
 
+- [Listening and retrying](listening.md) shows the revised iPhone flow and what to check on a phone.
 - [decisions.md](decisions.md): what was decided and why. The newest rows win.
 - [open-questions.md](open-questions.md): what still needs a test on a real phone.
 - [pass-1-acceptance.csv](pass-1-acceptance.csv): the 25 checks of the Pass 1 redesign and what was seen in each.

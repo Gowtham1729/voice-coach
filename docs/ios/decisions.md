@@ -111,3 +111,6 @@ Add each decision at the bottom: date, decision, and why. Do not edit old entrie
 | 2026-12-23 | Listening to an older take never selects it. Tap its name to use it. | People listen around before they choose, and the next take must be compared with the one they chose. |
 | 2026-12-23 | Keep a draft of every take until the library has it, and offer Resume saving after a failed save or a closed app. | A full phone or a crash must not lose what was just said. |
 | 2026-12-23 | On Write a line, put Done beside the word count and not in a bar on the keyboard. | That bar and a pinned button froze the screen on iOS 27. |
+| 2026-12-23 | On iPhone, tapping a phrase selects it and plays it. Creating a practice saves just that phrase, including its trim. | Accumulating checkmarks made successive previews create several library entries. |
+| 2026-12-23 | Use Record and History on iPhone. Inside a practice, a saved voice clip is a recording. Keep the storage names. | The distinction between a practice and a take got in the way of trying again. |
+| 2026-12-23 | Use one player for Practice and Compare. Play continues through words. The ear button replays a short excerpt. Compare contains Words, Pitch, Timing and Emphasis. | A word-sized Play action felt like broken playback. The charts need to follow the same audio. |

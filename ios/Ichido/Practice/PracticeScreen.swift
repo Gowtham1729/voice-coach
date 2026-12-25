@@ -3,7 +3,7 @@ import UIKit
 import VoiceCoachCore
 import VoiceCoachSession
 
-/// The one working screen: the sentence, one useful thing about the current take, the players and
+/// The one working screen: the sentence, one useful thing about the current take, the player and
 /// the microphone. Recording happens here too, so nothing moves away between two takes.
 struct PracticeScreen: View {
   @Environment(AppState.self) private var app
@@ -53,7 +53,7 @@ struct PracticeScreen: View {
     case .recording:
       return app.recorder.request?.start == .speakAlong
         ? PracticeStart.speakAlong.title : "Recording"
-    case .ready where app.draft != nil: return "Save take"
+    case .ready where app.draft != nil: return "Save recording"
     case .ready, .starting, .saving: break
     }
     if let session = app.session {
@@ -116,6 +116,7 @@ private struct ReadyCards: View {
   @Environment(AppState.self) private var app
 
   var body: some View {
+    @Bindable var app = app
     if app.recorder.microphoneIsDenied {
       NoticeCard(
         symbol: "mic.slash", title: "Microphone access is off",
@@ -125,7 +126,7 @@ private struct ReadyCards: View {
     } else if app.needsMissingReference {
       NoticeCard(
         symbol: "speaker.slash", title: "The reference audio is missing",
-        text: "Choose Direct to keep recording. Your takes are still here.")
+        text: "Choose Direct to keep recording. Your recordings are still here.")
     }
     if let session = app.session {
       if let partial = app.pendingPartial {
@@ -137,21 +138,34 @@ private struct ReadyCards: View {
         NoticeCard(
           symbol: "headphones", title: "Use headphones",
           text:
-            "Headphones help keep the reference out of your take. If sound lags, try a wired pair.")
+            "Headphones help keep the reference out of your recording. If sound lags, try a wired pair.")
       }
-      if !app.pair.isEmpty { PlayerCard(session: session) }
+      if !app.pair.isEmpty {
+        ListeningPlayer(pair: app.pair.compactMap { app.clip($0.id) }, source: $app.listeningSource)
+      }
       if !session.takes.isEmpty { links(session) }
     }
   }
 
+  private var suggestionWord: Int? {
+    if case .suggestion(let suggestion) = app.insight { return suggestion.target.referenceWordIndex }
+    return nil
+  }
+
   private func links(_ session: CoachingSession) -> some View {
     Spread {
-      link("Takes (\(session.takeCount))", symbol: "clock.arrow.circlepath") {
-        app.path.append(.takes)
-      }
-      Spacer(minLength: 0)
       if app.take != nil {
-        link("Charts", symbol: "chart.xyaxis.line") { app.openCharts() }
+        if app.comparisonData != nil, !session.hidesWords {
+          link("Compare", symbol: "waveform") {
+            app.path.append(.wordComparison(app.exploredWord ?? suggestionWord))
+          }
+        } else {
+          link("Analysis", symbol: "chart.xyaxis.line") { app.openCharts() }
+        }
+        Spacer(minLength: 0)
+      }
+      link("History (\(session.takeCount))", symbol: "clock.arrow.circlepath") {
+        app.path.append(.takes)
       }
     }
     .padding(.horizontal, 8)
@@ -180,7 +194,7 @@ private struct OlderTakeRow: View {
     Spread {
       Text(position).font(.subheadline.weight(.semibold))
       Spacer(minLength: 0)
-      TextButton(title: "Latest take", symbol: "arrow.turn.right.up") {
+      TextButton(title: "Latest", symbol: "arrow.turn.right.up") {
         if let latest = session.completeTakes.last { app.use(latest) }
       }
       .font(.subheadline)
@@ -188,12 +202,12 @@ private struct OlderTakeRow: View {
     .padding(.horizontal, 8)
   }
 
-  /// "Take 3 of 5" is only true while no take was deleted.
+  /// "Recording 3 of 5" is only true while no take was deleted.
   private var position: String {
     let number = session.number(of: take.id)
     let hasGaps = session.nextTakeNumber - 1 != session.takeCount
     return hasGaps
-      ? "Take \(number) · \(session.takeCount) saved" : "Take \(number) of \(session.takeCount)"
+      ? "Recording \(number) · \(session.takeCount) saved" : "Recording \(number) of \(session.takeCount)"
   }
 }
 

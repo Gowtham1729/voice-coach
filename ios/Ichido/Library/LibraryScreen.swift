@@ -185,9 +185,9 @@ struct LibraryScreen: View {
       : session.updatedAt.formatted(.dateTime.day().month(.abbreviated))
     let takes =
       switch session.takeCount {
-      case 0: "No takes yet"
-      case 1: "1 take"
-      default: "\(session.takeCount) takes"
+      case 0: "Ready to record"
+      case 1: "1 recording"
+      default: "\(session.takeCount) recordings"
       }
     let kind =
       session.hidesWords
@@ -253,7 +253,7 @@ struct LibraryScreen: View {
           Image(systemName: "waveform").font(.title2).foregroundStyle(Studio.accent)
         }
         Text(
-          "Listen to the sample sentence. It’s your reference. Each time you record yourself, you add a take."
+          "Play the sample sentence, then record yourself. Listen to both and try one change."
         )
         .foregroundStyle(Studio.secondary)
         Divider()

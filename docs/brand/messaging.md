@@ -59,7 +59,7 @@ The optional Understand step introduces **Words**. **Your private speaking room.
 
 ### On iPhone
 
-The iPhone app uses the same words. Say **iPhone** where the Mac app says Mac. The main screens are **Library**, **New practice**, **Practice**, **Takes**, **Playback**, **Charts** and **Settings**. The way a take starts is its **Mode**: **Direct**, **Listen & Repeat** or **Speak Along**. The iPhone app is not released, so do not mention it on the website.
+On iPhone, **Practice** is the activity and **Recording** is the learner’s saved voice. **History** lists those recordings. **Reference** is the example. In the player, **You** plays the selected recording and **Both** plays the reference followed by the learner. **Compare** groups **Words**, **Pitch**, **Timing** and **Emphasis** with one player. **Analysis** presents the individual charts when word comparison is unavailable. Use **Record** for the mic. The three recording modes remain **Direct**, **Listen & Repeat** and **Speak Along**. The Mac terminology below stays unchanged.
 
 ## Interface writing
 
