@@ -1,5 +1,5 @@
-# Pull request checks for the iPhone app. The Mac app has no check here: run ./scripts/test.sh --all
-# and ./scripts/build-app.sh on a Mac before changing or releasing it.
+# Pull request checks for the iPhone app and shared analysis code.
+# macos-26 is required for iPhone Xcode simulator tests.
 name: CI
 
 on:
@@ -27,10 +27,21 @@ jobs:
 
   # The iPhone app, with every test in a simulator.
   ios:
-    runs-on: macos-26
+    # Try the Intel pool first. Switch to Apple silicon on a retry after a capacity miss.
+    runs-on: ${{ github.run_attempt == 1 && 'macos-26-intel' || 'macos-26' }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - name: Show iPhone toolchain
+        run: |
+          set -euo pipefail
+          date -u
+          uname -a
+          sw_vers
+          echo "ImageOS=${ImageOS:-} ImageVersion=${ImageVersion:-} RUNNER_ARCH=${RUNNER_ARCH:-}"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun simctl list runtimes
       - run: ./scripts/test-ios.sh
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer

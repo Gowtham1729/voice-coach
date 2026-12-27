@@ -72,6 +72,7 @@ Run the repo scripts from the root. Only a human can accept the Xcode license.
 
 ## Coordination and boundaries
 
+- Give agent tabs descriptive task names. Limit simultaneous builds and simulators when the Mac is busy. Before finishing, close your own simulators, remove temporary devices and scratch builds, and retain review evidence. Leave other workspaces and user devices alone.
 - For parallel work, agree on separate file ownership and preserve others’ edits. Give each agent an isolated simulator and target its UDID. Serialize scripts sharing `.build/ios` in one checkout. Assign one person or agent to install on the physical iPhone.
 - Ask before adding dependencies, lowering deployment targets or introducing network or cloud analysis. Never commit `.build/`, `build/` or personal recordings. Keep `docs/screenshots/`.
 - Reserve “Update checks and optional model downloads may use the network.” for the legacy Mac website only. See `docs/marketing-website.md` for `website/` changes.
