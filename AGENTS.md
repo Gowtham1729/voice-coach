@@ -68,6 +68,7 @@ Run the repo scripts from the root. Only a human can accept the Xcode license.
 - Add focused regression tests under `Tests/` for storage format or report JSON changes. Update `Sources/VoiceCoachSelfTest/main.swift` in the same change for report keys or acoustic invariants. Prefer its contracts over conflicting prose. Keep ordinary tests in `Tests/`.
 - PRs to `main` run `shared` (Linux Swift tests and SelfTest) and `ios` (simulator tests) in `.github/workflows/ci.yml`.
 - Check changed UI in light and dark mode and at large Dynamic Type sizes. Debug simulator builds can use `Debug/SimulatorRig.swift` with `ICHIDO_RIG` fixtures for mic, transcripts and app audio.
+- Test scenarios (`ios/Ichido/Scenarios/`) open throwaway data: empty, sample practices or a copy of the Mac library. `scripts/scenario.sh <simulator or iPhone UDID> [scenario]` builds, installs and opens one. Settings → Test scenarios switches between them. They exist only in builds installed from a Mac, behind `ICHIDO_SCENARIOS`.
 - Use a real iPhone for Apple transcription, suggested phrases, word timing, mic, headphones, route changes and device audio. Xcode Run uses Release for analysis speed. Report automated, simulator and physical checks separately, including what remains unverified.
 
 ## Coordination and boundaries

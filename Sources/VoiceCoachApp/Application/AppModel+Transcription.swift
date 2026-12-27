@@ -21,7 +21,7 @@ extension AppModel {
       !systemTranscriptionStatus.isBusy
     else { return }
     transcriptionLocaleIdentifier = identifier
-    userDefaults.set(identifier, forKey: TranscriptionLanguagePreference.storageKey)
+    UserDefaults.standard.set(identifier, forKey: TranscriptionLanguagePreference.storageKey)
     refreshSystemTranscriptionStatus()
   }
 
@@ -46,7 +46,7 @@ extension AppModel {
 
   func setTranscriptionEngine(_ engine: TranscriptionEnginePreference) {
     transcriptionEngine = engine
-    engine.save(defaults: userDefaults)
+    engine.save()
     toastMessage = "Using \(engine == .system ? "System" : "Parakeet") transcription"
   }
 

@@ -50,6 +50,9 @@ struct SettingsScreen: View {
       } footer: {
         Footnote("Recordings and transcripts stay on this iPhone.")
       }
+      #if ICHIDO_SCENARIOS
+        ScenarioSettingsSection()
+      #endif
     }
     .fontWeight(.medium)
     .navigationTitle("Settings")

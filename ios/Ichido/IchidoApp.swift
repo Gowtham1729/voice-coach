@@ -2,39 +2,43 @@ import SwiftUI
 
 @main
 struct IchidoApp: App {
-  #if !ICHIDO_SCENARIOS
-    @StateObject private var model: AppModel
-    @State private var app: AppState
-
-    init() {
-      var model: AppModel?
-      var access = MicrophoneAccess.system
-      #if DEBUG && targetEnvironment(simulator)
-        model = SimulatorRig.makeModel()
-        if model != nil { access = SimulatorRig.access }
-      #endif
-      PickedMovie.removeCopies()
-      let opened = model ?? AppModel()
-      _model = StateObject(wrappedValue: opened)
-      _app = State(initialValue: AppState(model: opened, access: access))
-    }
+  #if ICHIDO_SCENARIOS
+    @State private var scenarios: ScenarioHost
   #else
-    init() {
-      PickedMovie.removeCopies()
-    }
+    @State private var library: (model: AppModel, app: AppState)
   #endif
+
+  init() {
+    PickedMovie.removeCopies()
+    #if ICHIDO_SCENARIOS
+      _scenarios = State(initialValue: ScenarioHost(openReal: Self.openLibrary))
+    #else
+      _library = State(initialValue: Self.openLibrary())
+    #endif
+  }
+
+  private static func openLibrary() -> (model: AppModel, app: AppState) {
+    var model: AppModel?
+    var access = MicrophoneAccess.system
+    #if DEBUG && targetEnvironment(simulator)
+      model = SimulatorRig.makeModel()
+      if model != nil { access = SimulatorRig.access }
+    #endif
+    let opened = model ?? AppModel()
+    return (opened, AppState(model: opened, access: access))
+  }
 
   var body: some Scene {
     WindowGroup {
       #if ICHIDO_SCENARIOS
-        ScenarioContainerView()
+        ScenarioRootView(host: scenarios)
       #else
         RootView()
-          .environmentObject(model)
-          .environment(app)
+          .environmentObject(library.model)
+          .environment(library.app)
           .tint(Studio.accent)
           #if DEBUG && targetEnvironment(simulator)
-            .task { SimulatorRig.open(app) }
+            .task { SimulatorRig.open(library.app) }
           #endif
       #endif
     }
