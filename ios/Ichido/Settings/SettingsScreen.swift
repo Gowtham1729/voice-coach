@@ -2,17 +2,11 @@ import SwiftUI
 import VoiceCoachCore
 
 struct SettingsScreen: View {
-  @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
-  @AppStorage(DeleteQuestion.key) private var confirmsDelete = true
-  @AppStorage(LibraryWords.key) private var hidesWords = false
-  @AppStorage("voiceCoach.autoGenerateTitles") private var namesPractices = false
 
-  private static let version =
-    Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+  private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
 
   var body: some View {
-    let intelligence = SmartTitleGenerator.status
     StudioList {
       Section {
         LanguageRow()
@@ -20,95 +14,135 @@ struct SettingsScreen: View {
       } header: {
         Eyebrow("Transcription")
       } footer: {
-        Footnote("Used for new practices.")
-      }
-      Section {
-        Toggle("Ask before deleting a recording", isOn: $confirmsDelete)
-        Toggle("Hide words in Library", isOn: $hidesWords)
-        Toggle("Name practices from transcripts", isOn: $namesPractices)
-          .disabled(intelligence != .available && !namesPractices)
-          .onChange(of: namesPractices) { _, isOn in
-            if isOn { SmartTitleGenerator.prewarmIfAvailable() }
+        VStack(alignment: .leading, spacing: 16) {
+          Footnote("Used for transcripts in new practices.")
+          Footnote(
+            "No account. No recording uploads. No analytics. Ichido uses the internet only to download speech models from Apple."
+          )
+          if let version = Self.version {
+            Footnote("Ichido \(version)")
           }
-      } header: {
-        Eyebrow("Practices")
-      } footer: {
-        Footnote("Ichido always asks before deleting a practice. \(intelligence.phoneText)")
-      }
-      Section {
-        LinkRow(title: "How Ichido works", symbol: "questionmark.circle") {
-          app.path.append(.howItWorks)
         }
-        LinkRow(title: "Sample license", symbol: "doc.text") { app.path.append(.sampleLicense) }
-        LabeledContent {
-          Text(Self.version)
-        } label: {
-          RowLabel(title: "Version", symbol: "info.circle")
-        }
-      } header: {
-        Eyebrow("About")
-      } footer: {
-        Footnote("Recordings and transcripts stay on this iPhone.")
       }
     }
-    .fontWeight(.medium)
     .navigationTitle("Settings")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear { model.refreshSystemTranscriptionStatus() }
   }
 }
 
-extension SmartTitleGenerator.Status {
-  /// The shared texts are written for the Mac.
-  fileprivate var phoneText: String {
-    switch self {
-    case .available: "Automatic names use Apple Intelligence."
-    case .deviceNotEligible:
-      "This iPhone doesn’t support Apple Intelligence. You can name practices yourself."
-    case .appleIntelligenceNotEnabled:
-      "Automatic names need Apple Intelligence. Turn it on in iPhone Settings."
-    case .modelNotReady: "Apple Intelligence is still downloading. Automatic names come after that."
-    case .unavailable:
-      "Automatic names aren’t available right now. You can name practices yourself."
+struct LanguageRow: View {
+  @Environment(AppState.self) private var app
+  @EnvironmentObject private var model: AppModel
+
+  var body: some View {
+    if model.transcriptionEngine == .system {
+      LinkRow(
+        title: "Language", detail: model.spokenLanguageName(model.transcriptionLocaleIdentifier),
+        symbol: "globe"
+      ) { app.path.append(.language) }
+      .disabled(
+        model.isRecording || model.isAnalyzing || model.mimicIsPreparing
+          || model.isInstallingSpeechAssets || model.isCheckingSpeechLanguages)
+    } else {
+      RowLabel(title: "Language", detail: "Automatic", symbol: "globe")
     }
   }
 }
 
-struct HowItWorksScreen: View {
+struct LanguageScreen: View {
+  @Environment(AppState.self) private var app
+  @EnvironmentObject private var model: AppModel
+
   var body: some View {
-    CardPage {
-      VStack(alignment: .leading, spacing: 28) {
-        ExplainerRow(
-          "waveform", "Pick something to say",
-          "Use a clip of someone you want to sound like, or your own words. That is a practice, and the clip is its reference."
-        )
-        ExplainerRow(
-          "mic", "Listen, then record",
-          "Tap Record and say the line. Find your saved recordings in History.")
-        ExplainerRow(
-          "chart.xyaxis.line", "Hear the difference",
-          "Choose Reference, You or Both and tap Play. Open Compare to follow each word as you listen.")
+    StudioList {
+      Section {
+        choice("")
+        let selected = model.transcriptionLocaleIdentifier
+        if !selected.isEmpty, !model.supportedSpeechLocales.contains(selected) {
+          choice(selected)
+        }
+        ForEach(model.supportedSpeechLocales, id: \.self) { choice($0) }
       }
-      .card()
-      Text(
-        "No account. No recording uploads. No analytics. Ichido uses the internet only to download speech models from Apple."
-      )
-      .font(.subheadline)
-      .foregroundStyle(Studio.secondary)
-      .padding(.horizontal, 8)
     }
-    .navigationTitle("How Ichido works")
+    .navigationTitle("Language")
+    .navigationBarTitleDisplayMode(.inline)
+  }
+
+  private func choice(_ identifier: String) -> some View {
+    let selected = identifier == model.transcriptionLocaleIdentifier
+    return Button {
+      if !selected { model.setTranscriptionLanguage(identifier) }
+      app.path.removeLast()
+    } label: {
+      HStack {
+        Text(model.spokenLanguageName(identifier))
+          .multilineTextAlignment(.leading)
+          .foregroundStyle(Studio.ink)
+        Spacer(minLength: 8)
+        if selected {
+          Image(systemName: "checkmark").foregroundStyle(Studio.accent)
+        }
+      }
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
 
-struct SampleLicenseScreen: View {
-  private static let text =
-    Bundle.main.url(forResource: "SampleCredits", withExtension: "txt")
-    .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-    ?? "License information is unavailable."
+extension AppModel {
+  /// Automatic follows the same locale as transcription, including Apple's regional fallback.
+  func spokenLanguageName(_ identifier: String) -> String {
+    guard identifier.isEmpty else {
+      return TranscriptionLanguagePreference.displayName(for: identifier)
+    }
+    let locale = automaticSpeechLocale
+    let name = locale.language.languageCode.flatMap {
+      Locale.current.localizedString(forLanguageCode: $0.identifier)
+    } ?? TranscriptionLanguagePreference.displayName(for: locale.identifier)
+    return "iPhone language (\(name))"
+  }
+
+  private var automaticSpeechLocale: Locale {
+    guard transcriptionLocaleIdentifier.isEmpty, !isCheckingSpeechLanguages else {
+      return .current
+    }
+    switch systemTranscriptionStatus {
+    case .ready(let id), .needsDownload(let id), .downloading(let id):
+      return Locale(identifier: id)
+    case .unavailable:
+      return .current
+    }
+  }
+}
+
+/// Shown when transcripts need attention: a download, or a language Apple doesn't cover.
+struct SpeechModelRow: View {
+  @EnvironmentObject private var model: AppModel
 
   var body: some View {
-    CardPage { Text(Self.text).font(.footnote).card() }
-      .navigationTitle("Sample license")
+    if !model.isCheckingSpeechLanguages, model.transcriptionEngine == .system {
+      switch model.systemTranscriptionStatus {
+      case .ready:
+        EmptyView()
+      case .needsDownload(let locale):
+        let language = TranscriptionLanguagePreference.displayName(for: locale)
+        LinkRow(
+          title: "Download \(language)",
+          detail: "Needed for transcripts. You can still record and listen without it.",
+          symbol: "arrow.down.circle", showsChevron: false,
+          action: model.ensureSystemTranscriptionAssets)
+      case .downloading:
+        HStack(spacing: 12) {
+          ProgressView()
+          Text(model.systemTranscriptionStatus.settingsFooter).foregroundStyle(Studio.secondary)
+        }
+      case .unavailable(let message):
+        Text("\(message) You can still record and listen.")
+          .font(.subheadline).foregroundStyle(Studio.secondary)
+      }
+    }
   }
 }

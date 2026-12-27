@@ -878,6 +878,32 @@
       #expect(model.libraryPractices(filter: .all, query: "Practice 1").count == 1)
     }
 
+    @Test("The automatic language follows the iPhone even when another language is selected")
+    func automaticLanguage() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      let model = phone.model
+      model.transcriptionLocaleIdentifier = "fr_FR"
+      model.systemTranscriptionStatus = .ready(localeIdentifier: "fr_FR")
+      model.isCheckingSpeechLanguages = false
+      let code = try #require(Locale.current.language.languageCode)
+      let name = try #require(Locale.current.localizedString(forLanguageCode: code.identifier))
+      #expect(model.spokenLanguageName("") == "iPhone language (\(name))")
+      #expect(
+        model.spokenLanguageName("fr_FR") == TranscriptionLanguagePreference.displayName(for: "fr_FR"))
+      model.transcriptionLocaleIdentifier = ""
+      model.isCheckingSpeechLanguages = true
+      #expect(model.spokenLanguageName("") == "iPhone language (\(name))")
+    }
+
+    @Test("A download observed in the system inventory leaves language selection available")
+    func observedDownload() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.model.systemTranscriptionStatus = .downloading(localeIdentifier: "fr_FR")
+      #expect(!phone.model.isInstallingSpeechAssets)
+    }
+
     @Test("Take numbers survive deletion, and the newest complete take is selected")
     func deletion() throws {
       let phone = try PhoneFixture()
@@ -901,6 +927,8 @@
     func sample() async throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
+      let credits = try #require(Bundle.main.url(forResource: "SampleCredits", withExtension: "txt"))
+      #expect(try String(contentsOf: credits, encoding: .utf8).contains("Carnegie Mellon"))
       let id = try #require(await phone.model.openSample())
       let session = try #require(phone.model.sessions.first { $0.id == id })
       #expect(session.start == .direct)

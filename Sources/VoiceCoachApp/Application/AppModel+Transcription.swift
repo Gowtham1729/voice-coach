@@ -16,9 +16,18 @@ extension AppModel {
       for: transcriptionLocaleIdentifier, engine: transcriptionEngine)
   }
 
+  // A download observed in Apple's shared inventory can outlive this app's own request.
+  var isInstallingSpeechAssets: Bool {
+    #if os(iOS)
+      systemAssetInstallTask != nil
+    #else
+      systemTranscriptionStatus.isBusy
+    #endif
+  }
+
   func setTranscriptionLanguage(_ identifier: String) {
     guard !isRecording, !isAnalyzing, !mimicIsPreparing,
-      !systemTranscriptionStatus.isBusy
+      !isInstallingSpeechAssets
     else { return }
     transcriptionLocaleIdentifier = identifier
     UserDefaults.standard.set(identifier, forKey: TranscriptionLanguagePreference.storageKey)
@@ -26,7 +35,7 @@ extension AppModel {
   }
 
   func refreshSystemTranscriptionStatus() {
-    guard !systemTranscriptionStatus.isBusy else { return }
+    guard !isInstallingSpeechAssets else { return }
     systemTranscriptionStatusTask?.cancel()
     let preferredLocale = transcriptionLocale
     isCheckingSpeechLanguages = true
@@ -75,6 +84,7 @@ extension AppModel {
     systemTranscriptionStatus = .downloading(localeIdentifier: locale)
     systemAssetInstallTask = Task { @MainActor [weak self] in
       guard let self else { return }
+      defer { systemAssetInstallTask = nil }
       do {
         try await AppleSpeechTranscriber.ensureAssets(preferredLocale: preferredLocale)
         guard !Task.isCancelled else { return }
@@ -84,6 +94,7 @@ extension AppModel {
           toastMessage = "System transcription is ready"
         }
       } catch is CancellationError {
+        systemAssetInstallTask = nil
         refreshSystemTranscriptionStatus()
       } catch {
         systemTranscriptionStatus = await AppleSpeechTranscriber.currentStatus(
