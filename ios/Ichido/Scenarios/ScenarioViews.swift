@@ -39,7 +39,7 @@
 
     var body: some View {
       if let host, Scenario.isAvailable {
-        Section {
+        Section("Development") {
           LinkRow(
             title: "Test scenarios",
             detail: "Try the app with test data. Your library stays as it is.",
@@ -47,8 +47,6 @@
           ) {
             host.isMenuPresented = true
           }
-        } header: {
-          Eyebrow("Development")
         }
       }
     }
@@ -77,7 +75,7 @@
               }
             }
           } footer: {
-            Footnote("Each one starts fresh. Nothing you do in it is kept.")
+            Text("Each one starts fresh. Recordings you make in it are not kept.")
           }
           if host.active != nil {
             Section {

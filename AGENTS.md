@@ -12,7 +12,7 @@ Keep iPhone releases separate. Never use a `v*` tag for iPhone. Preserve signing
 
 Dependencies run App → Session → Core. Keep the bundle ID `com.gowtham1729.ichido`, Swift target names and preference keys stable.
 
-- `ios/Ichido/` contains phone screens, navigation and audio coordination. See `docs/ios/` for decisions, screenshots and device checks.
+- `ios/Ichido/` contains phone screens, navigation and audio coordination. See `docs/ios/` for decisions, screenshots and device checks, and **Test data** below before trying a screen.
 - `Sources/VoiceCoachApp/` contains shared UI, transient state and services. `ios/Ichido.xcodeproj` compiles it except for the **Mac-only files** list. Inject platform services through `AppDependencies`. Use `Support/Platform.swift` and `HostDevice` for platform differences.
 - `Sources/VoiceCoachSession/` owns persisted types and storage. It depends only on Foundation and Core.
 - `Sources/VoiceCoachCore/` owns acoustic analysis, transcription and reports. Keep it Linux-buildable without AVFoundation and free of UI and session persistence.
@@ -67,9 +67,32 @@ Run the repo scripts from the root. Only a human can accept the Xcode license.
 
 - Add focused regression tests under `Tests/` for storage format or report JSON changes. Update `Sources/VoiceCoachSelfTest/main.swift` in the same change for report keys or acoustic invariants. Prefer its contracts over conflicting prose. Keep ordinary tests in `Tests/`.
 - PRs to `main` run `shared` (Linux Swift tests and SelfTest) and `ios` (simulator tests) in `.github/workflows/ci.yml`.
-- Check changed UI in light and dark mode and at large Dynamic Type sizes. Debug simulator builds can use `Debug/SimulatorRig.swift` with `ICHIDO_RIG` fixtures for mic, transcripts and app audio.
-- Test scenarios (`ios/Ichido/Scenarios/`) open throwaway data: empty, sample practices or a copy of the Mac library. `scripts/scenario.sh <simulator or iPhone UDID> [scenario]` builds, installs and opens one. Settings → Test scenarios switches between them. They exist only in builds installed from a Mac, behind `ICHIDO_SCENARIOS`.
+- Check changed UI in light and dark mode and at large Dynamic Type sizes. See **Test data** below.
 - Use a real iPhone for Apple transcription, suggested phrases, word timing, mic, headphones, route changes and device audio. Xcode Run uses Release for analysis speed. Report automated, simulator and physical checks separately, including what remains unverified.
+
+## Test data
+
+Don't build your own fixtures or record by hand to see a screen. Two tools already exist.
+
+**Test scenarios** open a temporary library in the app, on a simulator or an iPhone: `empty-library`, `sample-practices` or `my-recordings` (a copy of up to 12 practices from the Mac). This builds, installs and opens one.
+
+```sh
+scripts/scenario.sh <simulator or iPhone UDID> [scenario]
+```
+
+| File | What is in it |
+| --- | --- |
+| `ios/Ichido/Scenarios/Scenarios.swift` | The three cases, the launch argument `-ichido-scenario <id>` and library switching |
+| `ios/Ichido/Scenarios/SampleLibrary.swift` | Made-up practices. Add a state you need here |
+| `ios/Ichido/Scenarios/ScenarioViews.swift` | Orange banner and Settings → Test scenarios |
+| `scripts/scenario.sh` | Build, install, copy the Mac practices and launch |
+| `Tests/VoiceCoachAppTests/ScenariosTests.swift` | Scenarios load and never open the real library |
+
+- Scenarios exist only behind `ICHIDO_SCENARIOS` in builds installed from a Mac, never from TestFlight or the App Store. UserDefaults settings are shared with the real app.
+- The repo is public. Keep Mac recordings, names and transcripts out of git, fixtures, screenshots in PRs and reports.
+- Never pass `--remove-existing-content` to `devicectl`. It erases the app's whole data on the iPhone, including the real library. Back up `Library/Application Support/VoiceCoach` before writing to the app's container by hand.
+
+**Simulator rig** (`ios/Ichido/Debug/SimulatorRig.swift`, Debug simulator builds only) fakes the mic, transcripts and other apps' sound, and opens a given screen. Use it to test recording or to jump straight to one screen. Its environment variables start with `ICHIDO_RIG`.
 
 ## Coordination and boundaries
 
