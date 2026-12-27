@@ -1,4 +1,4 @@
-“The review can move to Friday.”
+Ichido sample sentence
 Original sample text; a synthetic English voice from Carnegie Mellon Flite 2.2 (SLT). The voice model and engine are not bundled. They were used only to render this recording.
 
 /*                                                                       */

@@ -113,7 +113,8 @@ extension AppModel {
                 sourceName: name, take: reference,
                 sourceStart: excerpt.start, sourceEnd: excerpt.end),
               mimicStyle: .listenAndRepeat, mimicAttemptStyles: [:],
-              transcriptionLocaleIdentifier: transcription?.localeIdentifier ?? locale?.identifier))
+              transcriptionLocaleIdentifier: transcription?.localeIdentifier ?? locale?.identifier,
+              state: Self.newPracticeState))
           practiceClipCreationProgress = (prepared.count, excerpts.count)
         }
         try Task.checkCancellation()
@@ -176,6 +177,17 @@ extension AppModel {
     default:
       return userFacingMessage(error, fallback: fallback)
     }
+  }
+
+  /// iPhone practices start Direct. The Mac app has no such start, so it stores nothing.
+  private static var newPracticeState: PracticeState? {
+    #if os(iOS)
+      var state = PracticeState()
+      state.start = .direct
+      return state
+    #else
+      return nil
+    #endif
   }
 
   func cancelSuggestedPracticeCreation() {

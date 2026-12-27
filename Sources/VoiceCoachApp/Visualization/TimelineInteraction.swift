@@ -212,7 +212,7 @@ struct InteractiveGraphOverlay: View {
 
 #if os(iOS)
   /// Charts sit in a scrolling page. Only a sideways drag scrubs, so an up or down drag still scrolls.
-  private struct SidewaysPan: UIGestureRecognizerRepresentable {
+  struct SidewaysPan: UIGestureRecognizerRepresentable {
     let onChanged: (CGFloat) -> Void
     let onEnded: (CGFloat) -> Void
 

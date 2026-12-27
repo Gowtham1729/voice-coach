@@ -89,6 +89,15 @@ struct SuggestedPracticeCreationTests {
     let message = try #require(model.errorMessage)
     #expect(message.contains("‘Second phrase.’"))
     #expect(message.hasPrefix("No audio detected in"))
+
+    // The clip and its phrases are still there, so the good ones can be tried again.
+    #expect(model.mimicDraft?.id == draftID)
+    let good = model.suggestedPracticeClips.enumerated().filter { $0.offset != 1 }.map(\.element)
+    let retry = try #require(
+      model.createPracticeSessions(
+        draftID: draftID, selections: good.map(PracticeClipSelection.init)))
+    await retry.value
+    #expect(model.sessions.count == 3)
   }
 
   @Test("Batch order is first phrase first, in memory and after reload")

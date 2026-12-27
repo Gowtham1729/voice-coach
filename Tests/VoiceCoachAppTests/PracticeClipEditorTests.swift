@@ -1,3 +1,6 @@
+#if os(iOS)
+  import Foundation
+#endif
 import Testing
 import VoiceCoachCore
 
@@ -59,6 +62,38 @@ struct PracticeClipEditorTests {
     editor.setBoundary(.nan, isStart: true)
     #expect(editor.activeSelection.start == 9)
   }
+
+  #if os(iOS)
+    @MainActor
+    @Test("Phone phrase selection is exclusive and plays exactly the edited selection")
+    func onePhrase() {
+      var editor = PracticeClipEditor(clips: clips, duration: 10)
+      let output = FakeAudio()
+      let player = SoundPlayer(output: output)
+      let clip = SoundClip(
+        id: UUID(), url: URL(fileURLWithPath: "/selection.wav"), name: "Selection", duration: 10)
+
+      editor.setBoundary(0.4, isStart: true)
+      for id in [2, 0, 2, 2] {
+        editor.choosePhrase(id)
+        player.play([editor.preview(in: clip)], label: "selection")
+        #expect(editor.activeID == id && editor.selectedIDs == [id])
+        #expect(editor.creationSelections.count == 1)
+        #expect(editor.creationSelections.first?.phraseID == id)
+        #expect(player.isPlaying(label: "selection"))
+        #expect(player.current?.start == editor.creationSelections.first?.start)
+        #expect(player.current?.end == editor.creationSelections.first?.end)
+      }
+      #expect(output.startTimes == [clips[1].start, 0.4, clips[1].start, clips[1].start])
+      editor.choosePhrase(-1)
+      #expect(editor.activeID == 2)
+      editor.chooseCustomClip()
+      #expect(editor.selectedIDs.isEmpty)
+      editor.choosePhrase(0)
+      #expect(editor.selectedIDs == [0] && editor.activeSelection.start == 0.4)
+      player.stop()
+    }
+  #endif
 
   private var clips: [SuggestedPracticeClip] {
     PracticeClipSuggestions.clips(

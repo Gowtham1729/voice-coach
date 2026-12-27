@@ -37,6 +37,7 @@ enum Studio {
     static var inspector: Color { Color(nsColor: .windowBackgroundColor) }
     static var surface: Color { Color(nsColor: .controlBackgroundColor) }
     static var referenceSeries: Color { Color(nsColor: .secondaryLabelColor) }
+    static var secondary: Color { .secondary }
     static let solidPanels = false
     static let pagePadding: CGFloat = 20
   #else
@@ -44,12 +45,13 @@ enum Studio {
     static var background: Color { Color("StudioBackground") }
     static var surface: Color { Color("StudioCard") }
     static var referenceSeries: Color { Color(uiColor: .secondaryLabel) }
+    /// The system's secondary label is hard to read on white, so this one is darker.
+    static var secondary: Color { Color("SecondaryText") }
     /// Panels scroll over a plain page on iPhone, so a material has nothing to blur.
     static let solidPanels = true
     static let pagePadding: CGFloat = 16
   #endif
   static var ink: Color { .primary }
-  static var secondary: Color { .secondary }
   static var accent: Color { .accentColor }
   static var line: Color { Color.primary.opacity(0.10) }
 }

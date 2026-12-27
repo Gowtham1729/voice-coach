@@ -54,6 +54,43 @@ struct SessionStoreTests {
     #expect(try store.load().first?.transcriptionLocaleIdentifier == nil)
   }
 
+  @Test("iPhone practice state round-trips, and libraries without it keep their lead-in")
+  func practiceState() throws {
+    let root = try SessionTestFixtures.temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try SessionStore(rootURL: root)
+    var session = try mimicSessionWithTarget(store: store)
+    session.mimicStyle = .speakAlong
+    try store.save([session], analysisTakeIDs: nil)
+    let old = try #require(try store.load().first)
+    #expect(old.state == nil)
+    #expect(old.start == .speakAlong)
+    #expect(old.number(of: old.takes[0].id) == 1)
+    #expect(old.nextTakeNumber == old.takes.count + 1)
+
+    session.assignTakeNumbers()
+    session.state?.start = .direct
+    session.state?.hidesWords = true
+    session.state?.hiddenNumber = 5
+    session.state?.partialTakeIDs = [session.takes[0].id]
+    session.state?.isNamedByHand = true
+    session.state?.sampleID = "sample"
+    try store.save([session], analysisTakeIDs: [])
+    let loaded = try #require(try store.load().first)
+    #expect(loaded.state == session.state)
+    #expect(loaded.start == .direct)
+    #expect(loaded.completeTakes.count == session.takes.count - 1)
+  }
+
+  @Test("A practice state written by a later version never stops the library from loading")
+  func laterPracticeState() throws {
+    let json = Data(#"{"start":"shadowing","hidesWords":true,"lastTakeNumber":"nine"}"#.utf8)
+    let state = try JSONDecoder().decode(PracticeState.self, from: json)
+    #expect(state.start == nil)
+    #expect(state.hidesWords)
+    #expect(state.lastTakeNumber == 0)
+  }
+
   @Test("A saved retry target round-trips through the store")
   func savedTargetRoundTrip() throws {
     let root = try SessionTestFixtures.temporaryDirectory()

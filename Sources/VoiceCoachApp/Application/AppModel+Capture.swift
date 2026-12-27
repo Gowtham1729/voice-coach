@@ -86,7 +86,12 @@ extension AppModel {
   }
 
   func useCurrentRecordingAsMimicReference() {
-    guard let take = selectedTake, !isRecording, !isAnalyzing, !isRequestingPermission,
+    guard let selectedTake else { return }
+    useAsMimicReference(selectedTake)
+  }
+
+  func useAsMimicReference(_ take: PracticeSession) {
+    guard !isRecording, !isAnalyzing, !isRequestingPermission,
       !isCapturingMimicReference, !mimicIsPreparing, !hasMenuBarReference,
       mimicPhase == .ready, !hasPendingMimicWork
     else { return }
