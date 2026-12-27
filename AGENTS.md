@@ -72,6 +72,10 @@ Run the repo scripts from the root. Only a human can accept the Xcode license.
 
 ## Coordination and boundaries
 
+- Gowtham sets priorities and makes product decisions. The Mac orchestrator owns follow-through across agents, from assignment through verified delivery and cleanup. At startup reconcile active Ichido tickets, running agents and open PRs. Resolve routine blockers within scope and surface unresolved ones promptly.
+- For parallel Herdr work, the orchestrator verifies its own Codex terminal in `hc ls --table` and checks for one live `ichido-supervision` helper. On Gowtham’s Mac, if absent and available, run `~/.local/bin/ichido-supervise <orchestrator-terminal>` from the project root. The helper checks active work every ten minutes and exits with its parent. Workers must never start a second monitor.
+- Give each agent the verified coordinator address for `hc send` reports on progress, blockers and delivery. Follow up directly on missing reports and check CI and device state independently. Never treat a quiet terminal as proof of completion.
+
 - At kickoff, match the task to one Ichido IOS Linear ticket or create it if missing. Record the goal, how to verify it and the Agent label. Include the ticket ID in each handoff. Report meaningful progress, blockers, PR links and test results on that card as they happen, directly or via the orchestrator.
 - Use In Progress during active work, In Review for CI or a pending decision, and Done after verification and any requested review. The orchestrator follows up on stalled work, checks the exact revision and delivery, and alerts Gowtham when a test is ready or his help is needed. Keep routine updates in Linear.
 - Coordinate phone installs across worktrees. Identify the current test owner before replacing a build. Verify the signed revision and launch, and tell the orchestrator when the phone changes hands so nobody tests a stale build.
