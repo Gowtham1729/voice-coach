@@ -28,6 +28,9 @@ struct SettingsScreen: View {
           Text("Ichido \(version)").font(.caption)
         }
       }
+      #if ICHIDO_SCENARIOS
+        ScenarioSettingsSection()
+      #endif
     }
     .navigationTitle("Settings")
     .navigationBarTitleDisplayMode(.inline)
