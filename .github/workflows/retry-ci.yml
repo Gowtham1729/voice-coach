@@ -1,5 +1,5 @@
-# GitHub often has no free Mac and cancels the iPhone check after 15 minutes. Ask again, up to five
-# times. A check that did run and failed is never retried.
+# GitHub often has no free Mac and cancels the iPhone check after about 15 minutes.
+# Ask again, up to five times. A check that did run and failed is never retried.
 name: Retry CI
 
 on:
@@ -20,7 +20,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
         run: |
-          unfinished=$(gh api "$RUN/jobs" --jq '[.jobs[] | select(.conclusion != "success")]')
-          if jq -e 'length > 0 and all(.[]; .conclusion == "cancelled" and (.steps | length) == 0)' <<< "$unfinished"; then
+          set -euo pipefail
+          jobs=$(gh api "$RUN/jobs?filter=latest")
+          jq -e '.jobs | type == "array"' >/dev/null <<< "$jobs"
+          echo "Latest jobs for ${RUN}:"
+          jq -r '.jobs[] | "\(.name)\tstatus=\(.status)\tconclusion=\(.conclusion // "")\trunner=\(.runner_name // "")\tsteps=\(.steps | length)"' <<< "$jobs"
+          unfinished=$(jq '[.jobs[] | select(.conclusion != "success")]' <<< "$jobs")
+          if jq -e '
+            length > 0 and
+            all(.[];
+              .name == "ios" and .conclusion == "cancelled" and
+              (.steps | length) == 0 and
+              ((.runner_name // "") == "")
+            )
+          ' >/dev/null <<< "$unfinished"; then
+            echo "Retrying failed jobs: every unfinished job was cancelled before a hosted runner ran any step."
             gh api -X POST "$RUN/rerun-failed-jobs"
+          else
+            echo "Not retrying: at least one unfinished job ran, failed, or received a runner."
           fi
