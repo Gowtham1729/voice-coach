@@ -113,7 +113,7 @@ struct ShareTakeSheet: View {
     let name = session.name(of: take.id)
     let data = TakePlotData(take, plot: plot)
     NavigationStack {
-      StudioList {
+      List {
         Section {
           audio(name)
           ChartShareLink(take: take, name: name, data: data) {
@@ -139,6 +139,7 @@ struct ShareTakeSheet: View {
           }
         }
       }
+      .contentMargins(.horizontal, Phone.margin, for: .scrollContent)
       .buttonStyle(.plain)
       .navigationTitle("Share \(name)")
       .navigationBarTitleDisplayMode(.inline)
@@ -149,7 +150,6 @@ struct ShareTakeSheet: View {
       }
     }
     .presentationDetents([.medium, .large])
-    .presentationBackground(Studio.background)
   }
 
   /// The audio says the hidden words, so sharing it takes a second, deliberate tap.
