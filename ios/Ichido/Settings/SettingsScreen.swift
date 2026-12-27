@@ -14,18 +14,11 @@ struct SettingsScreen: View {
       } header: {
         Text("Transcription")
       } footer: {
-        Text(model.speechLanguageFooter)
-      }
-      Section {
-        Text(
-          "No account. No recording uploads. No analytics. Ichido uses the internet only to download speech models from Apple."
-        )
-        .font(.footnote)
-        .foregroundStyle(Studio.secondary)
-        .listRowBackground(Color.clear)
-      } footer: {
-        if let version = Self.version {
-          Text("Ichido \(version)").font(.caption)
+        VStack(alignment: .leading, spacing: 16) {
+          Text(model.speechLanguageFooter)
+          if let version = Self.version {
+            Text("Ichido \(version)").font(.caption)
+          }
         }
       }
     }
