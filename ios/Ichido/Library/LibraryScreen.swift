@@ -7,6 +7,8 @@ struct LibraryScreen: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
   @AppStorage(LibraryWords.key) private var hidesWords = false
+  @AppStorage(AutoTitlePreference.storageKey) private var namesPractices = false
+  @State private var confirmsShowWords = false
   @State private var query = ""
   @State private var filter = PracticeListFilter.all
   @State private var renaming: CoachingSession?
@@ -17,7 +19,9 @@ struct LibraryScreen: View {
     let practices = model.libraryPractices(
       filter: filter, query: query, hidesWords: hidesWords)
     StudioList {
-      if !model.libraryLoadFailed, !model.sessions.isEmpty || !app.recorder.drafts.isEmpty {
+      if !model.libraryLoadFailed,
+        !model.sessions.isEmpty || !app.recorder.drafts.isEmpty || hidesWords || namesPractices
+      {
         Section { searchRow }
       }
       if model.store.lastLoadSkippedTakeCount > 0 {
@@ -60,6 +64,14 @@ struct LibraryScreen: View {
         .mainAction()
       }
     }
+    .alert("Show words in Library?", isPresented: $confirmsShowWords) {
+      Button("Show words") { hidesWords = false }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text(
+        "Practice names can include words you said or wrote. You can’t hide them across the Library again. Words hidden in individual practices stay hidden."
+      )
+    }
     .modifier(PracticeQuestions(renaming: $renaming, deleting: $deleting))
   }
 
@@ -81,6 +93,17 @@ struct LibraryScreen: View {
         Picker("Show", selection: $filter) {
           ForEach(PracticeListFilter.allCases) { filter in
             Label(filter.title, systemImage: filter.symbol).tag(filter)
+          }
+        }
+        if hidesWords || namesPractices {
+          Divider()
+          if hidesWords {
+            Button("Show words in Library…", systemImage: "eye") { confirmsShowWords = true }
+          }
+          if namesPractices {
+            Button("Stop naming practices from transcripts", systemImage: "text.badge.minus") {
+              namesPractices = false
+            }
           }
         }
       } label: {

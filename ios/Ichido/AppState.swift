@@ -21,8 +21,7 @@ enum Route: Hashable {
   case deviceAudio
   case clip
   case settings
-  case howItWorks
-  case sampleLicense
+  case language
 }
 
 enum ChartMetric: String, CaseIterable, Identifiable {

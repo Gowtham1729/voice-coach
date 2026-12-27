@@ -68,8 +68,6 @@
       case "line": return .writeLine
       case "audio-intro": return .deviceAudioIntro
       case "settings": return .settings
-      case "how": return .howItWorks
-      case "license": return .sampleLicense
       default: return nil
       }
     }

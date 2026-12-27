@@ -59,8 +59,7 @@ struct RootView: View {
     case .deviceAudio: DeviceAudioScreen()
     case .clip: ChoosePhrasesScreen()
     case .settings: SettingsScreen()
-    case .howItWorks: HowItWorksScreen()
-    case .sampleLicense: SampleLicenseScreen()
+    case .language: LanguageScreen()
     }
   }
 

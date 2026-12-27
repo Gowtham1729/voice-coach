@@ -49,12 +49,12 @@ struct NewPracticeScreen: View {
         Eyebrow("Use your own words")
       }
       Section {
-        LanguageRow(symbol: "globe")
-        if !model.systemTranscriptionStatus.isReady { SpeechModelRow() }
+        LanguageRow()
+        SpeechModelRow()
       } header: {
         Eyebrow("Spoken language")
       } footer: {
-        Footnote("You can listen and record even if transcription is unavailable.")
+        Footnote(model.speechLanguageFooter)
       }
     }
     .disabled(!model.canRecordTake || isOpening)
@@ -217,50 +217,5 @@ struct LineDraft {
     let extra = words - Self.limit
     if extra > 0 { return "Remove \(extra) \(extra == 1 ? "word" : "words") to continue" }
     return "\(words) of \(Self.limit) words"
-  }
-}
-
-/// The language of new practices, picked from a list of its own.
-struct LanguageRow: View {
-  var symbol: String?
-  @ScaledMetric(relativeTo: .title3) private var symbolWidth: CGFloat = 28
-
-  var body: some View {
-    HStack(spacing: 12) {
-      if let symbol {
-        Image(systemName: symbol).font(.title3).foregroundStyle(Studio.accent)
-          .frame(width: symbolWidth)
-          .accessibilityHidden(true)
-      }
-      SpeechLanguagePicker(title: "Language").pickerStyle(.navigationLink)
-    }
-  }
-}
-
-/// Shown when transcripts need attention: a download, or a language Apple doesn't cover.
-struct SpeechModelRow: View {
-  @EnvironmentObject private var model: AppModel
-
-  var body: some View {
-    switch model.systemTranscriptionStatus {
-    case .ready:
-      LabeledContent("Speech model", value: "Ready")
-    case .needsDownload(let locale):
-      let language = TranscriptionLanguagePreference.displayName(for: locale)
-      LinkRow(
-        title: "Download \(language)",
-        detail: "Needed once, to turn speech into text on this iPhone.",
-        symbol: "arrow.down.circle", showsChevron: false,
-        action: model.ensureSystemTranscriptionAssets)
-    case .downloading:
-      HStack(spacing: 12) {
-        ProgressView()
-        Text(model.systemTranscriptionStatus.settingsFooter).foregroundStyle(Studio.secondary)
-      }
-    case .unavailable(let message):
-      if !model.isCheckingSpeechLanguages {
-        Text(message).font(.subheadline).foregroundStyle(Studio.secondary)
-      }
-    }
   }
 }

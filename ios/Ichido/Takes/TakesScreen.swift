@@ -18,7 +18,10 @@ struct TakesScreen: View {
               .listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14))
               .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if model.canModifySession(session.id) {
-                  Button("Delete", systemImage: "trash") { delete(take, in: session) }
+                  Button("Delete", systemImage: "trash") {
+                    deleting = take
+                    asksDelete = true
+                  }
                     .tint(Phone.record)
                 }
               }
@@ -35,15 +38,6 @@ struct TakesScreen: View {
       .navigationTitle("History")
       .navigationBarTitleDisplayMode(.inline)
       .deleteTakeQuestion(isPresented: $asksDelete, take: deleting, session: session)
-    }
-  }
-
-  private func delete(_ take: PracticeSession, in session: CoachingSession) {
-    if model.asksBeforeDeleting(take.id, in: session) {
-      deleting = take
-      asksDelete = true
-    } else {
-      app.deleteTake(take.id)
     }
   }
 }

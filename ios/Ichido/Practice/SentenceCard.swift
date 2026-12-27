@@ -145,7 +145,7 @@ struct TranscribeButton: View {
             take, sessionID: session.id, isReference: session.mimicReference?.take.id == take.id)
         }
       default:
-        SpeechModelRow()
+        SpeechModelRow(showsUnavailable: true)
       }
     }
   }

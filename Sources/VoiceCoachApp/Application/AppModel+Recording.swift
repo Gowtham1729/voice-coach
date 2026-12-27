@@ -356,6 +356,9 @@ extension AppModel {
     suggested: String?
   ) {
     defer { isSuggestingTitle = false }
+    #if os(iOS)
+      guard AutoTitlePreference.isEnabled else { return }
+    #endif
     guard let suggested,
       let index = sessions.firstIndex(where: { $0.id == sessionID }),
       sessions[index].name == fallbackName
