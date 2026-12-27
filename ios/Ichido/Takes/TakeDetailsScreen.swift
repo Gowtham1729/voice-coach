@@ -38,11 +38,7 @@ struct TakeDetailsScreen: View {
             }
             Button("Share \(clip.name)…", systemImage: "square.and.arrow.up") { shares = true }
             Button("Delete \(clip.name)…", systemImage: "trash", role: .destructive) {
-              if model.asksBeforeDeleting(id, in: session) {
-                asksDelete = true
-              } else {
-                app.deleteTake(id)
-              }
+              asksDelete = true
             }
             .disabled(!model.canModifySession(session.id))
           }

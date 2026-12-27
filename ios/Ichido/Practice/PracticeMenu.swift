@@ -45,11 +45,7 @@ struct PracticeMenu: View {
             }
           }
           Button("Delete \(name)…", systemImage: "trash", role: .destructive) {
-            if model.asksBeforeDeleting(take.id, in: session) {
-              deletingTake = true
-            } else {
-              app.deleteTake(take.id)
-            }
+            deletingTake = true
           }
           .tint(Phone.recordText)
           .disabled(!canChange)

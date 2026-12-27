@@ -137,26 +137,15 @@ extension AppModel {
     selectedTakeID = session.completeTakes.last?.id
   }
 
-  /// The setting, except for the last take of a plain practice: nothing would be left of that.
-  func asksBeforeDeleting(_ takeID: UUID, in session: CoachingSession) -> Bool {
-    let asks = UserDefaults.standard.object(forKey: DeleteQuestion.key) as? Bool ?? true
-    return asks || isLastPlainTake(takeID, in: session)
-  }
-
   func isLastPlainTake(_ takeID: UUID, in session: CoachingSession) -> Bool {
     !session.isMimic && session.takes.count == 1 && session.takes.first?.id == takeID
   }
 }
 
-/// Settings → Hide words in Library.
+/// Preserve Library masking for people who enabled it in earlier versions.
 enum LibraryWords {
   static let key = "voiceCoach.hideTranscriptSnippets"
   static var areHidden: Bool { UserDefaults.standard.bool(forKey: key) }
-}
-
-/// "Ask before deleting a recording" in Settings.
-enum DeleteQuestion {
-  static let key = "voiceCoach.confirmBeforeDelete"
 }
 
 extension CoachingSession {
