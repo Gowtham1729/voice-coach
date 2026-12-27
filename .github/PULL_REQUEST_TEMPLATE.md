@@ -6,11 +6,10 @@
 
 - [ ] CI jobs `shared` and `ios` are green
 - [ ] User-facing copy follows `docs/brand/messaging.md` (practice, take, reference, With reference, Words, Listen & Repeat, Speak Along)
-- [ ] Website: `node scripts/check-website.mjs` and `node scripts/build-website.mjs` when `website/` changes (not part of CI). A website-only pull request does not need Peekaboo or `./scripts/render-previews.sh`
-- [ ] App UI changes: live Peekaboo on a Mac after green CI, using `docs/PEEKABOO.md` (not an Actions job)
-- [ ] App layout changes: `./scripts/render-previews.sh` when a Mac can run it. Say so when it was not run
-- [ ] No secrets or personal recordings. UI reference stays in `docs/screenshots/`; synthetic proofs stay in `build/previews`
+- [ ] Website: `node scripts/check-website.mjs` and `node scripts/build-website.mjs` when `website/` changes (not part of CI)
+- [ ] iPhone UI changes: check light and dark mode and large Dynamic Type sizes
+- [ ] No secrets or personal recordings. UI reference stays in `docs/screenshots/`
 
 ## Soft gate
 
-GitHub Free private repos have no required status checks. Still wait for green `shared` and `ios` before merge, and before Peekaboo.
+Wait for green `shared` and `ios` before merge.
