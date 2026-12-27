@@ -901,7 +901,13 @@
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
       phone.model.systemTranscriptionStatus = .downloading(localeIdentifier: "fr_FR")
-      #expect(!phone.model.isInstallingSpeechAssets)
+      phone.model.isCheckingSpeechLanguages = false
+      #expect(phone.model.canChooseSpeechLanguage)
+      phone.model.systemAssetInstallTask = Task {}
+      #expect(!phone.model.canChooseSpeechLanguage)
+      phone.model.systemAssetInstallTask = nil
+      phone.model.isCheckingSpeechLanguages = true
+      #expect(!phone.model.canChooseSpeechLanguage)
     }
 
     @Test("Take numbers survive deletion, and the newest complete take is selected")

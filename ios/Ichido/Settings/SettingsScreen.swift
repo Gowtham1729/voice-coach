@@ -12,38 +12,51 @@ struct SettingsScreen: View {
         LanguageRow()
         SpeechModelRow()
       } header: {
-        Eyebrow("Transcription")
+        Text("Transcription")
       } footer: {
-        VStack(alignment: .leading, spacing: 16) {
-          Footnote("Used for transcripts in new practices.")
-          Footnote(
-            "No account. No recording uploads. No analytics. Ichido uses the internet only to download speech models from Apple."
-          )
-          if let version = Self.version {
-            Footnote("Ichido \(version)")
-          }
+        Text(model.speechLanguageFooter)
+      }
+      Section {
+        Text(
+          "No account. No recording uploads. No analytics. Ichido uses the internet only to download speech models from Apple."
+        )
+        .font(.footnote)
+        .foregroundStyle(Studio.secondary)
+        .listRowBackground(Color.clear)
+      } footer: {
+        if let version = Self.version {
+          Text("Ichido \(version)").font(.caption)
         }
       }
     }
     .navigationTitle("Settings")
     .navigationBarTitleDisplayMode(.inline)
-    .onAppear { model.refreshSystemTranscriptionStatus() }
   }
 }
 
 struct LanguageRow: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     if model.transcriptionEngine == .system {
-      LinkRow(
-        title: "Language", detail: model.spokenLanguageName(model.transcriptionLocaleIdentifier),
-        symbol: "globe"
-      ) { app.path.append(.language) }
-      .disabled(
-        model.isRecording || model.isAnalyzing || model.mimicIsPreparing
-          || model.isInstallingSpeechAssets || model.isCheckingSpeechLanguages)
+      let name = model.spokenLanguageName(model.transcriptionLocaleIdentifier)
+      Group {
+        if model.supportedSpeechLocales.isEmpty {
+          RowLabel(title: "Language", detail: name, symbol: "globe")
+        } else {
+          LinkRow(title: "Language", detail: name, symbol: "globe") {
+            app.path.append(.language)
+          }
+          .disabled(!model.canChooseSpeechLanguage)
+        }
+      }
+      .task(id: scenePhase) {
+        if scenePhase == .active, !model.isCheckingSpeechLanguages {
+          model.refreshSystemTranscriptionStatus()
+        }
+      }
     } else {
       RowLabel(title: "Language", detail: "Automatic", symbol: "globe")
     }
@@ -93,6 +106,35 @@ struct LanguageScreen: View {
 }
 
 extension AppModel {
+  var speechLanguageFooter: String {
+    if !isCheckingSpeechLanguages, case .unavailable(let message) = systemTranscriptionStatus {
+      return message
+    }
+    return "Used for transcripts in new practices."
+  }
+
+  var canChooseSpeechLanguage: Bool {
+    !isRecording && !isAnalyzing && !mimicIsPreparing
+      && !isInstallingSpeechAssets && !isCheckingSpeechLanguages
+  }
+
+  /// Keep the current progress row visible while checking Apple's shared inventory.
+  func observeSpeechDownload() async {
+    while !Task.isCancelled, systemTranscriptionStatus.isBusy, !isInstallingSpeechAssets,
+      !isCheckingSpeechLanguages
+    {
+      let locale = transcriptionLocale
+      do {
+        try await Task.sleep(for: .seconds(5))
+      } catch { return }
+      let status = await AppleSpeechTranscriber.currentStatus(preferredLocale: locale)
+      guard !Task.isCancelled, transcriptionLocale == locale, !isCheckingSpeechLanguages,
+        !isInstallingSpeechAssets, systemTranscriptionStatus.isBusy
+      else { return }
+      if status != systemTranscriptionStatus { systemTranscriptionStatus = status }
+    }
+  }
+
   /// Automatic follows the same locale as transcription, including Apple's regional fallback.
   func spokenLanguageName(_ identifier: String) -> String {
     guard identifier.isEmpty else {
@@ -120,7 +162,9 @@ extension AppModel {
 
 /// Shown when transcripts need attention: a download, or a language Apple doesn't cover.
 struct SpeechModelRow: View {
+  var showsUnavailable = false
   @EnvironmentObject private var model: AppModel
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     if !model.isCheckingSpeechLanguages, model.transcriptionEngine == .system {
@@ -139,9 +183,13 @@ struct SpeechModelRow: View {
           ProgressView()
           Text(model.systemTranscriptionStatus.settingsFooter).foregroundStyle(Studio.secondary)
         }
+        .task(id: scenePhase == .active && !model.isInstallingSpeechAssets) {
+          if scenePhase == .active { await model.observeSpeechDownload() }
+        }
       case .unavailable(let message):
-        Text("\(message) You can still record and listen.")
-          .font(.subheadline).foregroundStyle(Studio.secondary)
+        if showsUnavailable {
+          Text(message).font(.subheadline).foregroundStyle(Studio.secondary)
+        }
       }
     }
   }

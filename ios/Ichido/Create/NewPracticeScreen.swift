@@ -54,7 +54,7 @@ struct NewPracticeScreen: View {
       } header: {
         Eyebrow("Spoken language")
       } footer: {
-        Footnote("Used for transcripts in new practices.")
+        Footnote(model.speechLanguageFooter)
       }
     }
     .disabled(!model.canRecordTake || isOpening)
