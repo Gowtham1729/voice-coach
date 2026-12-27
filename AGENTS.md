@@ -72,6 +72,8 @@ Run the repo scripts from the root. Only a human can accept the Xcode license.
 
 ## Coordination and boundaries
 
+- Before marking a fix Done in Linear, leave one short comment on its ticket. Explain in plain language what went wrong, what you changed and how you verified the improvement. Mention any remaining uncertainty. If you lack Linear access, send the text to the orchestrator to post. Check for an existing summary to avoid duplicates.
+- After verifying delivery and cleanup, the orchestrator closes the finished task's agent and tab. Leave active work and conversations still being used for review open.
 - Give agent tabs descriptive task names. Limit simultaneous builds and simulators when the Mac is busy. Before finishing, close your own simulators, remove temporary devices and scratch builds, and retain review evidence. Leave other workspaces and user devices alone.
 - For parallel work, agree on separate file ownership and preserve others’ edits. Give each agent an isolated simulator and target its UDID. Serialize scripts sharing `.build/ios` in one checkout. Assign one person or agent to install on the physical iPhone.
 - Ask before adding dependencies, lowering deployment targets or introducing network or cloud analysis. Never commit `.build/`, `build/` or personal recordings. Keep `docs/screenshots/`.
