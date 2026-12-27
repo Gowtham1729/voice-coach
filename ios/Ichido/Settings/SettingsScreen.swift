@@ -38,17 +38,19 @@ struct LanguageRow: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
     if model.transcriptionEngine == .system {
       let name = model.spokenLanguageName(model.transcriptionLocaleIdentifier)
       Group {
         if model.supportedSpeechLocales.isEmpty {
-          RowLabel(title: "Language", detail: name, symbol: "globe")
+          label(name, showsChevron: false)
         } else {
-          LinkRow(title: "Language", detail: name, symbol: "globe") {
-            app.path.append(.language)
+          Button { app.path.append(.language) } label: {
+            label(name, showsChevron: true)
           }
+          .buttonStyle(.plain)
           .disabled(!model.canChooseSpeechLanguage)
         }
       }
@@ -58,7 +60,33 @@ struct LanguageRow: View {
         }
       }
     } else {
-      RowLabel(title: "Language", detail: "Automatic", symbol: "globe")
+      label("Automatic", showsChevron: false)
+    }
+  }
+
+  /// Leave the full row width for long language names at accessibility sizes.
+  @ViewBuilder
+  private func label(_ name: String, showsChevron: Bool) -> some View {
+    if size.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack {
+          Text("Language").fontWeight(.medium).foregroundStyle(Studio.ink)
+          Spacer(minLength: 0)
+          if showsChevron { Chevron() }
+        }
+        Text(name).font(.subheadline).foregroundStyle(Studio.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .multilineTextAlignment(.leading)
+      .contentShape(Rectangle())
+    } else {
+      HStack(spacing: 12) {
+        RowLabel(title: "Language", detail: name, symbol: "globe")
+        Spacer(minLength: 0)
+        if showsChevron { Chevron() }
+      }
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
     }
   }
 }
