@@ -21,6 +21,9 @@ struct SettingsScreen: View {
           }
         }
       }
+      #if ICHIDO_SCENARIOS
+        ScenarioSettingsSection()
+      #endif
     }
     .navigationTitle("Settings")
     .navigationBarTitleDisplayMode(.inline)
