@@ -4,8 +4,6 @@ import VoiceCoachCore
 struct SettingsScreen: View {
   @EnvironmentObject private var model: AppModel
 
-  private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-
   var body: some View {
     StudioList {
       Section {
@@ -15,18 +13,6 @@ struct SettingsScreen: View {
         Text("Transcription")
       } footer: {
         Text(model.speechLanguageFooter)
-      }
-      Section {
-        Text(
-          "No account. No recording uploads. No analytics. Ichido uses the internet only to download speech models from Apple."
-        )
-        .font(.footnote)
-        .foregroundStyle(Studio.secondary)
-        .listRowBackground(Color.clear)
-      } footer: {
-        if let version = Self.version {
-          Text("Ichido \(version)").font(.caption)
-        }
       }
       #if ICHIDO_SCENARIOS
         ScenarioSettingsSection()
