@@ -72,6 +72,9 @@ Run the repo scripts from the root. Only a human can accept the Xcode license.
 
 ## Coordination and boundaries
 
+- At kickoff, match the task to one Ichido IOS Linear ticket or create it if missing. Record the goal, how to verify it and the Agent label. Include the ticket ID in each handoff. Report meaningful progress, blockers, PR links and test results on that card as they happen, directly or via the orchestrator.
+- Use In Progress during active work, In Review for CI or a pending decision, and Done after verification and any requested review. The orchestrator follows up on stalled work, checks the exact revision and delivery, and alerts Gowtham when a test is ready or his help is needed. Keep routine updates in Linear.
+- Coordinate phone installs across worktrees. Identify the current test owner before replacing a build. Verify the signed revision and launch, and tell the orchestrator when the phone changes hands so nobody tests a stale build.
 - Before marking a fix Done in Linear, leave one short comment on its ticket. Explain in plain language what went wrong, what you changed and how you verified the improvement. Mention any remaining uncertainty. If you lack Linear access, send the text to the orchestrator to post. Check for an existing summary to avoid duplicates.
 - After verifying delivery and cleanup, the orchestrator closes the finished task's agent and tab. Leave active work and conversations still being used for review open.
 - Give agent tabs descriptive task names. Limit simultaneous builds and simulators when the Mac is busy. Before finishing, close your own simulators, remove temporary devices and scratch builds, and retain review evidence. Leave other workspaces and user devices alone.
