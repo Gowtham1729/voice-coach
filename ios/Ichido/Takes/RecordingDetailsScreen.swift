@@ -50,19 +50,9 @@ struct RecordingDetailsScreen: View {
         Divider()
       }
       TrackRow(clip: clip)
-      if app.comparisonData(for: id) != nil {
-        SoftButton(title: "Compare", symbol: "waveform") {
-          app.path.append(.compare(id, word: suggestedWord))
-        }
-      }
+      if session.mimicReference != nil { CompareButton(id: id) }
     }
     .card()
-  }
-
-  private var suggestedWord: Int? {
-    guard let take = app.recording(id), case .suggestion(let suggestion) = app.insight(for: take)
-    else { return nil }
-    return suggestion.target.referenceWordIndex
   }
 
   private func menu(
