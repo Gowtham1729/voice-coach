@@ -24,13 +24,17 @@ extension AppModel {
       try? FileManager.default.removeItem(at: url)
       return
     }
+    let wasReady = workingClips.contains { $0.id == id }
     clipStore.remove(id)
-    forgetClip(id)
+    // Too little room to read a shared file isn't the file's fault, so it stays for another try.
+    let keepsSharedFile = !wasReady && sharedInbox?.hasRoom() == false
+    forgetClip(id, keepsSharedFile: keepsSharedFile)
   }
 
-  private func forgetClip(_ id: UUID) {
+  private func forgetClip(_ id: UUID, keepsSharedFile: Bool = false) {
     workingClips.removeAll { $0.id == id }
     if openClipID == id { openClipID = nil }
+    if !keepsSharedFile { sharedInbox?.remove(id) }
   }
 
   /// Preparing stopped or failed. Once a clip was found usable, only the person deletes it.
@@ -48,7 +52,8 @@ extension AppModel {
     clip.isReady = true
     clip.lastUsed = Date()
     workingClips.append(clip)
-    try? clipStore.write(clip)
+    // From here on the clip survives a crash by itself, so a shared file is no longer needed.
+    if (try? clipStore.write(clip)) != nil { sharedInbox?.remove(id) }
   }
 
   func noteClipTranscription(_ transcription: TranscriptionResult?, at url: URL) {

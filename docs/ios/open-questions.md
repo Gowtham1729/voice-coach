@@ -14,7 +14,7 @@ The simulator has no real microphone, headphones, calls, speech recognition or s
    Then add **Record iPhone audio** to Control Center and use it from another app: with Ichido closed, with it open, from a locked iPhone, twice in a row, and while Ichido records. Cancel the prompt and try again. Note whether the other app keeps playing.
    With the Live Activity: check that the time matches the clip, also after a pause in the other app. Tap Stop in the Island and on the locked iPhone, let one recording reach 90 seconds in the background, and close Ichido in the app switcher while it records. Repeat on an iPhone without an Island.
 6. **Speech recognition.** Download a language, retry a missing transcript, then transcribe again in another language.
-7. **Files and Photos.** Open a long clip from iCloud and a video from Photos.
+7. **Files and Photos.** Open a long clip from iCloud and a video from Photos. Then share each to Ichido instead, and a Voice Memo. Is Ichido offered, does the practice’s clip keep its name, and does opening Ichido go straight to the clip? Cancel a slow iCloud download, and share while a recording is running.
 8. **VoiceOver, Reduce Motion and Reduce Transparency.** Record, play and open an older recording, then step through a chart.
 9. **Learners.** Six people try the five tasks in the last row of the table without help. Aim for five of six on each.
 
