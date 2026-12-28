@@ -70,7 +70,7 @@ On iPhone, **Practice** is the activity and **Recording** is the learner’s sav
 | Create practice | Saves the selected part of a clip and opens the practice. Its cue is “Only the selection is saved.” It is the last step, so ask nothing after it. |
 | No recordings yet | Stands in for the list under **Recordings** until the first one is saved. Says nothing else, because **Record** is right below it. |
 | Recording 2 details | One recording with its reference, transcript and charts. |
-| Compare | **Words**, **Pitch**, **Timing** and **Emphasis** for the reference and that recording. Hidden when the words don’t line up or are hidden. |
+| Compare | **Words**, **Pitch**, **Timing** and **Emphasis** for the reference and that recording. On every recording of a practice with a reference, and in its details. When they can’t be compared, tapping it says why in one sentence that names the clip and never its words. |
 | Compare “Friday” | Plays one word in two clips, the reference or earlier recording first. Always name the word. |
 | Keep for 24 hours / Delete full clip… | Asked only when someone leaves a clip before creating a practice. |
 | Stopped early | A recording that a call or leaving the app ended. |

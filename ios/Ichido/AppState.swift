@@ -54,7 +54,7 @@ final class AppState {
   /// `AppModel` isn't `@Observable`, so a view reading it through here would miss its changes.
   private var modelChanges = 0
   @ObservationIgnored private var modelObserver: AnyCancellable?
-  @ObservationIgnored private var lastMatch: (key: MatchKey, value: MimicComparison?)?
+  @ObservationIgnored private var lastMatch: (key: MatchKey, value: MimicComparison)?
   @ObservationIgnored private var lastData: (key: MatchKey, value: ComparisonData?)?
 
   init(model: AppModel, access: MicrophoneAccess = .system) {
@@ -165,16 +165,31 @@ final class AppState {
     model.setHidesWords(hides, for: practiceID)
   }
 
-  /// Matching two recordings takes too long to repeat at every step of a playhead or a finger, so
-  /// the last match is kept until the library changes. Nil when the words don't line up for certain.
+  /// Nil when the words don't line up for certain.
   func comparison(with take: PracticeSession) -> MimicComparison? {
+    match(with: take).flatMap { $0.correspondenceReliable ? $0 : nil }
+  }
+
+  /// Matching two recordings takes too long to repeat at every step of a playhead or a finger, so
+  /// the last match is kept until the library changes.
+  private func match(with take: PracticeSession) -> MimicComparison? {
     guard let reference = session?.mimicReference?.take else { return nil }
     let key = MatchKey(reference: reference.id, take: take.id, changes: modelChanges)
     if let lastMatch, lastMatch.key == key { return lastMatch.value }
     let match = MimicComparison.compare(reference: reference, attempt: take)
-    let value = match.correspondenceReliable ? match : nil
-    lastMatch = (key, value)
-    return value
+    lastMatch = (key, match)
+    return match
+  }
+
+  /// What keeps this recording from being compared, or nil when it can be.
+  func compareProblem(for id: UUID) -> CompareProblem? {
+    guard let session, let reference = session.mimicReference?.take, let take = recording(id)
+    else { return nil }
+    if session.isPartial(id) { return .stoppedEarly }
+    if session.hidesWords { return .hiddenWords }
+    return match(with: take).flatMap {
+      CompareProblem($0.status, reference: reference, take: take, name: session.name(of: id))
+    }
   }
 
   /// One recording and its reference, ready to draw. Nil while the words are hidden or when they

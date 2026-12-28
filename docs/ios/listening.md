@@ -2,7 +2,7 @@
 
 Library opens with two buttons. **Record** starts the microphone and makes a free speech practice. **App audio** records another app through screen sharing, on iPhones that support it. **More** imports a clip from Files or Photos. Choose a phrase in the clip and tap **Create practice**. The practice opens, ready to record.
 
-In a practice, tap **Record**, speak and tap **Stop**. Each recording appears below the reference, newest first. Play it there, or open its details to see the transcript, the charts and **Compare**.
+In a practice, tap **Record**, speak and tap **Stop**. Each recording appears below the reference, newest first. Play it there, tap **Compare** to see it next to the reference, or open its details for the transcript and the charts.
 
 | Library | Practice | Recording details | Compare |
 | --- | --- | --- | --- |
@@ -17,6 +17,7 @@ In a practice, tap **Record**, speak and tap **Stop**. Each recording appears be
 | Leave the app or take a call while recording. | What was said is saved and marked **Stopped early**. |
 | Tap the round button of an older recording, then its row. | The recording plays in the list and keeps playing in its details. |
 | Open Compare from an older recording. | The same recording, voice and position continue. Back returns to that recording. |
+| Tap Compare on a recording that is noisy, stopped early or has different words. | A short message gives the reason. Nothing opens, and no hidden word is shown. |
 | Tap a word or a timing bar in Compare. | The player moves to that word. A paused player stays paused. **Compare “Friday”** plays only that word, the reference first. |
 | Tap different phrases in Choose a phrase. | One checkmark and one selection move to the new phrase. Create practice saves only that phrase. |
 | Tap **Create practice**, even twice. | The practice opens with its reference. Nothing plays or records, no question follows, and Library doesn’t offer the clip again. |

@@ -445,7 +445,8 @@
   @Suite("iPhone screens")
   @MainActor
   struct PhoneScreenTests {
-    @Test("Two dock buttons share the width, give the first more, or stack before any words are cut")
+    @Test(
+      "Two dock buttons share the width, give the first more, or stack before any words are cut")
     func dockWidths() {
       #expect(DockPair.widths(120, 100, in: 312) == [150, 150])
       #expect(DockPair.widths(180, 100, in: 312) == [180, 120])
@@ -584,6 +585,57 @@
       #expect(app.comparisonData(for: takes[0].id) == nil)
       app.setHidesWords(false)
       #expect(app.comparisonData(for: takes[0].id) != nil)
+    }
+
+    @Test("Compare says why a recording can't be compared, for that recording only")
+    func compareProblems() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [-7])
+      phone.addTakes(fridayDB: [0], snrDB: 3)
+      phone.addTakes(fridayDB: [0, 0, 0])
+      phone.retranscribe(takeAt: 2, text: nil)
+      phone.model.update(phone.sessionID) {
+        $0.state = $0.state ?? PracticeState()
+        $0.state?.partialTakeIDs = [$0.takes[3].id]
+      }
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      let takes = phone.session.takes
+      func problems() -> [CompareProblem?] { takes.map { app.compareProblem(for: $0.id) } }
+      #expect(
+        problems() == [
+          nil, .noisy("Recording 2"), .noTimedWords("Recording 3"), .stoppedEarly, nil,
+        ])
+      // The button and the screen it opens always agree.
+      for take in takes {
+        #expect(
+          (app.compareProblem(for: take.id) == nil) == (app.comparisonData(for: take.id) != nil))
+      }
+      app.setHidesWords(true)
+      #expect(
+        problems() == [.hiddenWords, .hiddenWords, .hiddenWords, .stoppedEarly, .hiddenWords])
+      #expect(app.compareProblem(for: UUID()) == nil)
+    }
+
+    @Test("A comparison problem names the clip at fault and never repeats its words")
+    func compareProblemClip() {
+      let url = URL(fileURLWithPath: "/dev/null")
+      let clear = PhoneFixture.take(url: url, fridayDB: 0)
+      let noisy = PhoneFixture.take(url: url, fridayDB: 0, snrDB: 3)
+      func problem(
+        _ status: MimicAlignmentStatus, reference: PracticeSession, take: PracticeSession
+      ) -> CompareProblem? {
+        CompareProblem(status, reference: reference, take: take, name: "Recording 1")
+      }
+      #expect(problem(.ok, reference: clear, take: clear) == nil)
+      #expect(problem(.poorSnr, reference: noisy, take: clear) == .noisy("the reference"))
+      #expect(problem(.poorSnr, reference: clear, take: noisy) == .noisy("Recording 1"))
+      #expect(problem(.clipping, reference: clear, take: clear) == .distorted("Recording 1"))
+      #expect(problem(.lowCoverage, reference: clear, take: clear) == .fewMatches("Recording 1"))
+      for status in [MimicAlignmentStatus.lowCoverage, .clipping, .poorSnr, .tooManyWords] {
+        #expect(problem(status, reference: clear, take: clear)?.message.contains("Friday") == false)
+      }
     }
 
     @Test("Only advice that was on screen becomes the aim of the next recording")
@@ -965,7 +1017,8 @@
       let name = try #require(Locale.current.localizedString(forLanguageCode: code.identifier))
       #expect(model.spokenLanguageName("") == "iPhone language (\(name))")
       #expect(
-        model.spokenLanguageName("fr_FR") == TranscriptionLanguagePreference.displayName(for: "fr_FR"))
+        model.spokenLanguageName("fr_FR")
+          == TranscriptionLanguagePreference.displayName(for: "fr_FR"))
       model.transcriptionLocaleIdentifier = ""
       model.isCheckingSpeechLanguages = true
       #expect(model.spokenLanguageName("") == "iPhone language (\(name))")
@@ -1087,10 +1140,12 @@
       }
     }
 
-    @Test("Failure, cancellation, privacy and manual edits keep the date", arguments: [
-      "failure", "cancel", "opt out", "off then on", "hide", "hide in Library", "rename",
-      "rename away and back", "delete source", "write failure",
-    ])
+    @Test(
+      "Failure, cancellation, privacy and manual edits keep the date",
+      arguments: [
+        "failure", "cancel", "opt out", "off then on", "hide", "hide in Library", "rename",
+        "rename away and back", "delete source", "write failure",
+      ])
     func lateReply(_ change: String) async throws {
       try await withTitles { phone, id, suggestion in
         let task = try await save(phone, id, suggestion)
