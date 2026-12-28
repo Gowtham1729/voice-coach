@@ -1,4 +1,3 @@
-import CoreTransferable
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -17,7 +16,7 @@ extension View {
 private struct ClipImporter: ViewModifier {
   @EnvironmentObject private var model: AppModel
   @Binding var source: ImportSource?
-  @State private var video: PhotosPickerItem?
+  @State private var video: NSItemProvider?
   @State private var opening: Task<Void, Never>?
 
   func body(content: Content) -> some View {
@@ -35,11 +34,14 @@ private struct ClipImporter: ViewModifier {
         case .failure: showError()
         }
       }
-      .photosPicker(isPresented: isPresented(.photos), selection: $video, matching: .videos)
-      .onChange(of: video) { _, item in
-        guard let item else { return }
-        video = nil
-        open { try await item.loadTransferable(type: PickedClip.self) }
+      // SwiftUI's photosPicker hands over a video while it is still closing. A screen opened then
+      // gets a second back button and no title, so this waits until the picker is gone.
+      .sheet(isPresented: isPresented(.photos), onDismiss: openVideo) {
+        VideoPicker {
+          video = $0
+          source = nil
+        }
+        .ignoresSafeArea()
       }
       .onDisappear {
         opening?.cancel()
@@ -51,8 +53,14 @@ private struct ClipImporter: ViewModifier {
     Binding(get: { source == picker }, set: { if !$0, source == picker { source = nil } })
   }
 
+  private func openVideo() {
+    guard let video else { return }
+    self.video = nil
+    open { try await PickedClip.copy(video) }
+  }
+
   /// Copies the clip first, because Files and Photos grant access only for a moment.
-  private func open(_ copy: @escaping @Sendable () async throws -> PickedClip?) {
+  private func open(_ copy: @escaping @MainActor () async throws -> PickedClip) {
     guard model.requireWritableLibrary() else { return }
     opening = Task {
       let picked = try? await copy()
@@ -68,6 +76,33 @@ private struct ClipImporter: ViewModifier {
   private func showError() {
     model.presentError(
       title: "Couldn’t open the clip", message: "Try another audio or video file.")
+  }
+}
+
+/// Apple's picker for one video. It needs no access to the photo library.
+private struct VideoPicker: UIViewControllerRepresentable {
+  /// Called without a video when the person closes the picker.
+  let onFinish: (NSItemProvider?) -> Void
+
+  func makeUIViewController(context: Context) -> PHPickerViewController {
+    var configuration = PHPickerConfiguration()
+    configuration.filter = .videos
+    let picker = PHPickerViewController(configuration: configuration)
+    picker.delegate = context.coordinator
+    return picker
+  }
+
+  func updateUIViewController(_ picker: PHPickerViewController, context: Context) {}
+  func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }
+
+  @MainActor
+  final class Coordinator: PHPickerViewControllerDelegate {
+    private let onFinish: (NSItemProvider?) -> Void
+    init(onFinish: @escaping (NSItemProvider?) -> Void) { self.onFinish = onFinish }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+      onFinish(results.first?.itemProvider)
+    }
   }
 }
 
@@ -108,6 +143,13 @@ final class PickedClip: Transferable, Sendable {
       defer { if granted { source.stopAccessingSecurityScopedResource() } }
       return try stage(source, in: root)
     }.value
+  }
+
+  @MainActor
+  static func copy(_ video: NSItemProvider) async throws -> PickedClip {
+    try await withCheckedThrowingContinuation { continuation in
+      _ = video.loadTransferable(type: PickedClip.self) { continuation.resume(with: $0) }
+    }
   }
 
   static let root = FileManager.default.temporaryDirectory.appendingPathComponent("picked-clips")

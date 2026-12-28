@@ -26,14 +26,24 @@ struct WordComparison: View {
             return .handled
           })
       Divider()
-      LabeledContent("Emphasis") { Text(emphasis).fontWeight(.medium).foregroundStyle(Studio.ink) }
-      LabeledContent("Length") { Text(length).fontWeight(.medium).foregroundStyle(Studio.ink) }
+      difference("Emphasis", emphasis)
+      difference("Length", length)
       Text(
         "\(takeName) compared with the reference. Emphasis is relative to the other words in each clip."
       )
       .font(.footnote).foregroundStyle(Studio.secondary)
     }
     .card()
+  }
+
+  private func difference(_ name: String, _ value: String) -> some View {
+    Spread {
+      Text(name)
+      Spacer(minLength: 8)
+      Text(value).fontWeight(.medium)
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .accessibilityElement(children: .combine)
   }
 
   private var sentence: AttributedString {

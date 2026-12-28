@@ -196,27 +196,36 @@ struct LinkRow: View {
   }
 }
 
+/// Left out at the largest text sizes, where the words need its room.
 struct Chevron: View {
+  @Environment(\.dynamicTypeSize) private var size
+
   var body: some View {
-    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-      .foregroundStyle(Studio.secondary).accessibilityHidden(true)
+    if !size.isAccessibilitySize {
+      Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+        .foregroundStyle(Studio.secondary).accessibilityHidden(true)
+    }
   }
 }
 
-/// A blue symbol, a title and an optional line of help.
+/// A blue symbol, a title and an optional line of help. The largest text sizes leave out the
+/// symbol, because the words say the same.
 struct RowLabel: View {
   let title: String
   var detail: String?
   let symbol: String
+  @Environment(\.dynamicTypeSize) private var size
   @ScaledMetric(relativeTo: .title3) private var symbolWidth: CGFloat = 28
 
   var body: some View {
     HStack(spacing: 12) {
-      Image(systemName: symbol)
-        .font(.title3)
-        .foregroundStyle(Studio.accent)
-        .frame(width: symbolWidth)
-        .accessibilityHidden(true)
+      if !size.isAccessibilitySize {
+        Image(systemName: symbol)
+          .font(.title3)
+          .foregroundStyle(Studio.accent)
+          .frame(width: symbolWidth)
+          .accessibilityHidden(true)
+      }
       VStack(alignment: .leading, spacing: 2) {
         Text(title).fontWeight(.medium).foregroundStyle(Studio.ink)
         if let detail {
