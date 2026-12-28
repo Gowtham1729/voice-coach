@@ -87,8 +87,9 @@ extension AppModel {
   /// Adds the take and selects it in one step, or changes nothing.
   private func commit(_ take: PracticeSession, draft: TakeDraft) -> Bool {
     let previous = sessions
+    let existing = sessions.first { $0.id == draft.sessionID }
     var session: CoachingSession
-    if let existing = sessions.first(where: { $0.id == draft.sessionID }) {
+    if let existing {
       session = existing
     } else {
       // A practice deleted while its take was waiting can't be rebuilt from the take alone.
@@ -122,10 +123,42 @@ extension AppModel {
     }
     if draft.newPractice != nil { selectedSessionID = session.id }
     if !draft.isPartial, selectedSessionID == session.id { selectedTakeID = take.id }
-    if draft.newPractice == .freeSpeech, let text = take.transcription?.text {
-      scheduleDeferredSmartTitle(
-        sessionID: session.id, fallbackName: session.name, transcript: text)
+    if existing == nil, draft.newPractice == .freeSpeech, !draft.isPartial {
+      scheduleDeferredSmartTitle(for: session, from: take)
     }
     return true
+  }
+
+  /// Defer inference until the recording is saved. A title only edits the index.
+  private func scheduleDeferredSmartTitle(for session: CoachingSession, from take: PracticeSession) {
+    let sessionID = session.id
+    let sourceID = take.id
+    let fallback = session.name
+    guard let transcript = take.transcription?.text,
+      canName(sessionID, sourceID: sourceID, fallback: fallback),
+      SmartTitleRules.transcriptPassesGates(transcript), pendingTitles[sessionID] == nil
+    else { return }
+
+    pendingTitles[sessionID] = Task(priority: .utility) { [weak self, suggestTitle] in
+      defer { self?.pendingTitles[sessionID] = nil }
+      do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+      guard self?.canName(sessionID, sourceID: sourceID, fallback: fallback) == true,
+        let title = await suggestTitle(transcript), !Task.isCancelled,
+        let self, canName(sessionID, sourceID: sourceID, fallback: fallback)
+      else { return }
+      update(sessionID) { $0.name = title }
+    }
+  }
+
+  private func canName(_ id: UUID, sourceID: UUID, fallback: String) -> Bool {
+    guard AutoTitlePreference.isEnabled, !LibraryWords.areHidden, !libraryLoadFailed,
+      let session = sessions.first(where: { $0.id == id })
+    else { return false }
+    return !session.hidesWords && session.state?.isNamedByHand != true
+      && session.name == fallback && session.takes.contains { $0.id == sourceID }
+  }
+
+  func cancelPendingTitles() {
+    for task in pendingTitles.values { task.cancel() }
   }
 }

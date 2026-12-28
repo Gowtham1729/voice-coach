@@ -151,7 +151,7 @@ struct LibraryScreen: View {
   private func detail(_ draft: TakeDraft) -> String {
     let time = draft.createdAt.formatted(date: .abbreviated, time: .shortened)
     guard let session = model.sessions.first(where: { $0.id == draft.sessionID }) else {
-      return "New practice · \(time)"
+      return "\(draft.newPractice?.line == nil ? "Free speech" : "Your line") · \(time)"
     }
     return "\(model.safeTitle(of: session, inLibrary: true)) · \(time)"
   }

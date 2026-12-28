@@ -190,8 +190,10 @@ extension AppModel {
       sessions.first(where: { $0.id == captureSessionID })?.transcriptionLocaleIdentifier
       .map(Locale.init(identifier:))
       ?? newSessionTranscriptionLocale
-    let captureIsNewSession = pendingCaptureIsNewSession
-    let captureImportURL = pendingImportSourceURL
+    #if os(macOS)
+      let captureIsNewSession = pendingCaptureIsNewSession
+      let captureImportURL = pendingImportSourceURL
+    #endif
     return Task {
       do {
         let acoustic = try await Task.detached(priority: .userInitiated) {
@@ -231,15 +233,15 @@ extension AppModel {
               title: "Transcription failed",
               message: "Your audio was saved. \(notice)")
           }
+          maybeScheduleSmartTitleAfterStandaloneSave(
+            captureIsNewSession: captureIsNewSession,
+            captureImportURL: captureImportURL,
+            captureSessionID: captureSessionID,
+            source: source,
+            take: take,
+            transcript: transcription?.text
+          )
         #endif
-        maybeScheduleSmartTitleAfterStandaloneSave(
-          captureIsNewSession: captureIsNewSession,
-          captureImportURL: captureImportURL,
-          captureSessionID: captureSessionID,
-          source: source,
-          take: take,
-          transcript: transcription?.text
-        )
       } catch AnalysisError.emptyRecording, AnalysisError.silentRecording {
         rejectRecording(
           url: url, takeID: takeID, sessionID: captureSessionID,
@@ -306,6 +308,7 @@ extension AppModel {
     recordingTakeID = nil
   }
 
+  #if os(macOS)
   private func maybeScheduleSmartTitleAfterStandaloneSave(
     captureIsNewSession: Bool,
     captureImportURL: URL?,
@@ -356,15 +359,13 @@ extension AppModel {
     suggested: String?
   ) {
     defer { isSuggestingTitle = false }
-    #if os(iOS)
-      guard AutoTitlePreference.isEnabled else { return }
-    #endif
     guard let suggested,
       let index = sessions.firstIndex(where: { $0.id == sessionID }),
       sessions[index].name == fallbackName
     else { return }
     renameSession(sessionID, to: suggested)
   }
+  #endif
 
   func append(
     _ take: PracticeSession, toSessionID sessionID: UUID, localeIdentifier: String? = nil

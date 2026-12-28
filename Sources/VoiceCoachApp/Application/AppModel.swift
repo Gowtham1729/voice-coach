@@ -48,6 +48,10 @@ final class AppModel: ObservableObject {
   @Published var hasMenuBarReference = false
   @Published var isAnalyzing = false
   @Published var isSuggestingTitle = false
+  #if os(iOS)
+    let suggestTitle: @Sendable (String) async -> String?
+    var pendingTitles: [UUID: Task<Void, Never>] = [:]
+  #endif
   @Published var isRequestingPermission = false
   /// The last capture of other apps' sound heard nothing, so there is no clip to open.
   @Published var captureWasSilent = false
@@ -180,6 +184,9 @@ final class AppModel: ObservableObject {
       systemAudioCapture = dependencies.systemAudioCapture
       store = dependencies.sessionStore
       transcribe = dependencies.transcribe
+      #if os(iOS)
+        suggestTitle = dependencies.suggestTitle
+      #endif
       sessionChatResponder = dependencies.sessionChatResponder
       preparePracticeClip = dependencies.preparePracticeClip
       soundComparison = dependencies.soundComparison
