@@ -43,9 +43,9 @@ struct PracticeHeader: View {
         if !isLive { TranscribeButton(take: reference.take, session: session) }
       }
       if !isLive, clip.isAvailable {
-        Spread {
-          PlayReferenceButton(clip: clip)
-          SeekableWave(clip: clip, height: 40).frame(minWidth: 140)
+        HStack(spacing: 12) {
+          PlayButton(clip: clip)
+          SeekableWave(clip: clip, height: 40)
         }
       }
     }
@@ -75,39 +75,6 @@ struct PracticeHeader: View {
   private func source(_ reference: MimicReference, _ session: CoachingSession) -> String {
     guard !session.isSample else { return "Reference · English · Synthetic voice" }
     return "Reference · \(reference.take.takeSource.phoneTitle)"
-  }
-}
-
-private struct PlayReferenceButton: View {
-  @Environment(AppState.self) private var app
-  let clip: SoundClip
-
-  var body: some View {
-    let isPlaying = app.player.isPlaying(clip)
-    Button {
-      app.player.toggle(clip)
-    } label: {
-      // Both words take their place, so the waveform next to them never moves.
-      ZStack {
-        label(isPlaying: false).opacity(isPlaying ? 0 : 1)
-        label(isPlaying: true).opacity(isPlaying ? 1 : 0)
-      }
-      .fontWeight(.semibold)
-      .foregroundStyle(Studio.accent)
-      .padding(.horizontal, 14)
-      .frame(minHeight: 44)
-      .background(Phone.soft, in: Capsule())
-      .contentShape(Capsule())
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(isPlaying ? "Pause reference" : "Play reference")
-  }
-
-  private func label(isPlaying: Bool) -> some View {
-    Label(
-      isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill"
-    )
-    .fixedSize()
   }
 }
 
