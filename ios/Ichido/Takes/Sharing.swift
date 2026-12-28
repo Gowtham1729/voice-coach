@@ -1,8 +1,82 @@
 import CoreTransferable
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import VoiceCoachCore
 import VoiceCoachSession
+
+/// Only aggregate measurements can reach the prompt, even when the practice has a reference.
+struct FeedbackPrompt {
+  let question = """
+    Give me a 10-second speaking drill and a replay cue. Cite one estimate or say if unsure. \
+    Use audio only if attached and audible. Don’t infer pronunciation, accent, fluency or health.
+    """
+  let measurements: String
+  var text: String { "\(question)\n\n\(measurements)" }
+
+  init?(_ metrics: VoiceMetrics, isPartial: Bool) {
+    guard !isPartial, CoachingPlanner.recording(current: metrics).notice == nil,
+      metrics.duration.isFinite, metrics.activeSpeechDuration.isFinite,
+      metrics.activeSpeechDuration > 0, metrics.activeSpeechDuration <= metrics.duration
+    else { return nil }
+
+    func number(_ value: Double) -> String {
+      value.formatted(.number.precision(.fractionLength(0...2)))
+    }
+
+    let count = metrics.internalPauseCount
+    var pauses = count == 1 ? "1 internal pause" : "\(count) internal pauses"
+    if count > 0, metrics.longestInternalPauseMs.isFinite, metrics.longestInternalPauseMs > 0 {
+      pauses += " · longest \(number(metrics.longestInternalPauseMs)) ms"
+    }
+    var lines = [
+      "\(number(metrics.duration)) s total · \(number(metrics.activeSpeechDuration)) s of speech",
+      pauses,
+    ]
+    if let range = metrics.pitchRangeSemitones, range.isFinite, range >= 0 {
+      lines.append("Pitch range \(number(range)) semitones")
+    }
+    if metrics.phraseDecayDB.isFinite {
+      lines.append("Ending level \(Phone.signed(metrics.phraseDecayDB)) dB vs. start")
+    }
+    measurements = lines.joined(separator: "\n")
+  }
+
+  @MainActor
+  func copy() {
+    UIPasteboard.general.setItems(
+      [[UTType.utf8PlainText.identifier: text]],
+      options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(300)])
+  }
+}
+
+private struct FeedbackCard: View {
+  let prompt: FeedbackPrompt
+  @State private var copied = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text(prompt.question)
+      Text(prompt.measurements)
+        .font(.subheadline.monospacedDigit())
+        .foregroundStyle(Studio.secondary)
+      DockButton(
+        title: copied ? "Prompt copied" : "Copy prompt", symbol: copied ? "checkmark" : "doc.on.doc"
+      ) {
+        prompt.copy()
+        copied = true
+        UIAccessibility.post(notification: .announcement, argument: "Prompt copied")
+      }
+      .accessibilityHint("Copies just the text above on this iPhone for five minutes.")
+      .task(id: copied) {
+        guard copied else { return }
+        try? await Task.sleep(for: .seconds(2))
+        copied = false
+      }
+    }
+    .padding(.vertical, 4)
+  }
+}
 
 struct SharedTake: Transferable {
   let url: URL
@@ -18,6 +92,23 @@ struct SharedTake: Transferable {
 struct SharedReport: Transferable {
   let take: PracticeSession
   let name: String
+
+  init?(take: PracticeSession, in session: CoachingSession) {
+    guard !session.hidesWords, session.takes.contains(where: { $0.id == take.id }) else {
+      return nil
+    }
+    self.take = take
+    name = "Ichido \(session.name(of: take.id)) report"
+  }
+
+  var detail: String {
+    switch (take.transcription != nil, !take.words.isEmpty) {
+    case (true, true): "JSON · Analysis, transcript and words"
+    case (true, false): "JSON · Analysis and transcript"
+    case (false, true): "JSON · Analysis and words"
+    case (false, false): "JSON · Analysis only"
+    }
+  }
 
   static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .json) {
@@ -109,37 +200,46 @@ struct ShareTakeSheet: View {
   var plot = AnalysisPlot.pitch
   @State private var allowsAudio = false
 
+  var feedbackPrompt: FeedbackPrompt? {
+    FeedbackPrompt(take.result.metrics, isPartial: session.isPartial(take.id))
+  }
+
   var body: some View {
     let name = session.name(of: take.id)
     let data = TakePlotData(take, plot: plot)
+    let prompt = feedbackPrompt
     NavigationStack {
-      List {
+      StudioList {
+        if let prompt {
+          Section {
+            FeedbackCard(prompt: prompt)
+          } header: {
+            Eyebrow("AI feedback")
+          } footer: {
+            Footnote(
+              "Only this text is copied for 5 minutes. ChatGPT or Gemini may keep what you paste.")
+          }
+        }
         Section {
           audio(name)
           ChartShareLink(take: take, name: name, data: data) {
-            RowLabel(
+            fileRow(
               title: "Chart image", detail: data.title(of: name),
               symbol: "chart.xyaxis.line")
           }
-          if !session.hidesWords {
-            ShareLink(
-              item: SharedReport(take: take, name: "Ichido \(name) report"),
-              preview: SharePreview("\(name) report")
-            ) {
-              RowLabel(
-                title: "Report", detail: "\(name) analysis and available text", symbol: "doc.text")
+          if let report = SharedReport(take: take, in: session) {
+            ShareLink(item: report, preview: SharePreview("\(name) report")) {
+              fileRow(title: "Report", detail: report.detail, symbol: "doc.text")
             }
           }
         } header: {
-          Text("Choose one item to share.").textCase(nil).font(.body)
-            .foregroundStyle(Studio.secondary)
+          Eyebrow("Share a file")
         } footer: {
           if session.hidesWords {
-            Footnote("The report has the words, so it waits until you show them.")
+            Footnote("Show words in this practice to share the report.")
           }
         }
       }
-      .contentMargins(.horizontal, Phone.margin, for: .scrollContent)
       .buttonStyle(.plain)
       .navigationTitle("Share \(name)")
       .navigationBarTitleDisplayMode(.inline)
@@ -149,29 +249,34 @@ struct ShareTakeSheet: View {
         }
       }
     }
-    .presentationDetents([.medium, .large])
+    .presentationDetents(prompt == nil ? [.medium, .large] : [.large])
+  }
+
+  private func fileRow(title: String, detail: String, symbol: String) -> some View {
+    RowLabel(title: title, detail: detail, symbol: symbol)
+      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+      .contentShape(Rectangle())
   }
 
   /// The audio says the hidden words, so sharing it takes a second, deliberate tap.
   @ViewBuilder
   private func audio(_ name: String) -> some View {
-    if session.hidesWords, !allowsAudio {
+    if !FileManager.default.fileExists(atPath: take.audioURL.path) {
+      RowLabel(title: "Audio", detail: "The audio file is missing", symbol: "waveform")
+    } else if session.hidesWords, !allowsAudio {
       LinkRow(
         title: "Audio…", detail: "The recording says the hidden words", symbol: "waveform",
         showsChevron: false
       ) { allowsAudio = true }
-    } else if FileManager.default.fileExists(atPath: take.audioURL.path) {
+    } else {
       ShareLink(
         item: SharedTake(url: take.audioURL, name: "Ichido \(name)"),
         preview: SharePreview("\(name) audio")
       ) {
-        RowLabel(
-          title: allowsAudio ? "Share audio with the words" : "Audio", detail: "Only \(name)",
+        fileRow(
+          title: allowsAudio ? "Share audio with the words" : "Audio", detail: "WAV · \(name) only",
           symbol: "waveform")
       }
-    } else {
-      RowLabel(title: "Audio", detail: "The audio file is missing", symbol: "waveform")
-        .opacity(0.5)
     }
   }
 }
