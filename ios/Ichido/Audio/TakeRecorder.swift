@@ -159,7 +159,7 @@ final class TakeRecorder {
       guard let self, !Task.isCancelled else { return }
       do {
         try store.write(draft)
-        try model.recorder.start(url: store.audioURL(draft.id), alongPlayback: false)
+        try model.recorder.start(url: store.audioURL(draft.id))
         try await waitForSound()
       } catch {
         guard !Task.isCancelled else { return }

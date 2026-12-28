@@ -42,7 +42,7 @@ struct InsightCard: View {
       Spread {
         if let reference {
           SequenceButton(
-            title: "Hear both “\(suggestion.word)”",
+            title: "Compare “\(suggestion.word)”",
             spokenTitle: "Play “\(suggestion.word)”, reference, then \(clip.name)",
             id: "suggestion",
             items: [
@@ -70,7 +70,8 @@ struct InsightCard: View {
       Spread {
         if let reference {
           SequenceButton(
-            title: "Hear both words", spokenTitle: "Reference, then \(clip.name)", id: "check",
+            title: "Compare the two words", spokenTitle: "Reference, then \(clip.name)",
+            id: "check",
             items: [
               .word(
                 check.reference.start...max(check.reference.start, check.reference.end),
@@ -98,7 +99,7 @@ struct InsightCard: View {
         let range = result.takeRange
       {
         SequenceButton(
-          title: "Hear both “\(result.word)”",
+          title: "Compare “\(result.word)”",
           spokenTitle: "Play “\(result.word)”, \(source.name), then \(clip.name)",
           id: "result", items: [.word(from, in: source), .word(range, in: clip)])
       }

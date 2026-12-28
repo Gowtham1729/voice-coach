@@ -137,8 +137,8 @@ final class AppState {
   func follow(_ destination: AppDestination) {
     switch destination {
     case .mimicStart where path.last != .clip:
-      path.removeAll { $0 == .deviceAudio || $0.isResumeClip }
-      path.append(.clip)
+      // In one step. Popping first and then pushing leaves an empty screen.
+      path = [.clip]
     case .practice(let id) where path.last == .clip: open(id)
     case .mimics where path.last == .clip:
       if let first = model.lastUsedMimicID { open(first) }
@@ -421,11 +421,6 @@ extension Route {
 
   fileprivate var isPlayback: Bool {
     if case .playback = self { return true }
-    return false
-  }
-
-  fileprivate var isResumeClip: Bool {
-    if case .resumeClip = self { return true }
     return false
   }
 }

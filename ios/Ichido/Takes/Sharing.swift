@@ -79,10 +79,10 @@ struct ChartShareLink<Name: View>: View {
   var body: some View {
     ShareLink(
       item: SharedImage(name: "Ichido \(name) \(data.plot.rawValue.lowercased())") {
-        ChartExport(title: "\(data.title) · \(name)") {
+        ChartExport(title: data.title(of: name)) {
           TakePlot(recording: take, data: data).frame(height: 220)
         }
-      }, preview: SharePreview("\(data.title) · \(name)")
+      }, preview: SharePreview(data.title(of: name))
     ) { label }
   }
 }
@@ -118,7 +118,7 @@ struct ShareTakeSheet: View {
           audio(name)
           ChartShareLink(take: take, name: name, data: data) {
             RowLabel(
-              title: "Chart image", detail: "\(data.title) · \(name)",
+              title: "Chart image", detail: data.title(of: name),
               symbol: "chart.xyaxis.line")
           }
           if !session.hidesWords {

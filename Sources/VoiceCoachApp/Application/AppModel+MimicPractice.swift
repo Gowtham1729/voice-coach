@@ -21,10 +21,12 @@ extension AppModel {
   }
 
   /// Copies the clip, then looks for phrases in it. Shared by the Mac panel and the iPhone pickers.
-  func prepareMimicReference(from sourceURL: URL) {
+  /// The task ends once `sourceURL` is no longer needed. There is none when nothing was started.
+  @discardableResult
+  func prepareMimicReference(from sourceURL: URL) -> Task<Void, Never>? {
     guard !mimicIsPreparing, !isRecording, !isAnalyzing, !isRequestingPermission,
       requireWritableLibrary()
-    else { return }
+    else { return nil }
     cancelMimicPreparation()
     let id = UUID()
     mimicPreparationID = id
@@ -33,7 +35,7 @@ extension AppModel {
     let name = PracticeNaming.cleaned(
       fileName: sourceURL.deletingPathExtension().lastPathComponent)
     let source = AudioImportService.source(for: sourceURL)
-    Task {
+    let task = Task {
       var staged: URL?
       do {
         let url = try stageClip(
@@ -57,6 +59,9 @@ extension AppModel {
         }
       }
     }
+    // Leaving stops reading a long video. Looking for phrases takes this place afterwards.
+    mimicPreparationTask = task
+    return task
   }
 
   func cancelMimicPreparation() {

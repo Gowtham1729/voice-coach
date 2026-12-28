@@ -79,7 +79,7 @@ extension AppModel {
     }
   }
 
-  private static func freeSpeechName(date: Date) -> String {
+  static func freeSpeechName(date: Date) -> String {
     let format = Date.FormatStyle.dateTime.day().month(.abbreviated).hour().minute()
     return "Free speech · \(date.formatted(format))"
   }

@@ -78,9 +78,11 @@ extension View {
   }
 
   /// Pins the main action above the home indicator, in line with the cards.
+  /// Its text stops growing before it could cover the page, which itself has no limit.
   func bottomAction<Action: View>(@ViewBuilder _ action: () -> Action) -> some View {
     safeAreaInset(edge: .bottom) {
       action()
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, Phone.margin)
         .padding(.vertical, 10)
         .frame(maxWidth: 640)

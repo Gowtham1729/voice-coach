@@ -298,7 +298,7 @@ struct WordBar: View {
       arrow("Previous word", symbol: "chevron.left", isEnabled: canGoBack) { onStep(-1) }
       Spacer(minLength: 0)
       SequenceButton(
-        title: audible.count == 2 ? "Hear both “\(title)”" : "Hear “\(title)”",
+        title: audible.count == 2 ? "Compare “\(title)”" : "Hear “\(title)”",
         spokenTitle: "Hear just \(title), "
           + audible.map(\.clip.name).joined(separator: ", then "),
         id: "selected-word", items: audible, onStart: onPlay

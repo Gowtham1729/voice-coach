@@ -48,6 +48,7 @@ struct ChoosePhrasesScreen: View {
             // Until an import can be read, there is nothing to keep.
             if model.openClip == nil { close() } else { asksToKeep = true }
           }
+          .tint(.primary)
         }
         if let clip = model.openClip {
           ToolbarItem(placement: .topBarTrailing) {
@@ -89,12 +90,7 @@ struct ChoosePhrasesScreen: View {
   private func page(_ draft: MimicReferenceDraft) -> some View {
     CardPage {
       trimCard(draft)
-      if editor.clips.isEmpty {
-        if draft.transcription == nil {
-          Text("Without a transcript, choose the part by ear.")
-            .foregroundStyle(Studio.secondary).padding(.horizontal, 8)
-        }
-      } else {
+      if !editor.clips.isEmpty {
         Eyebrow("Tap a phrase to listen").padding(.horizontal, 8).padding(.top, 10)
         phrases(draft)
       }

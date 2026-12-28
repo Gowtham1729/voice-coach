@@ -66,7 +66,7 @@ struct PracticeHeader: View {
 
   private func sentence(_ text: String) -> some View {
     Text(text)
-      .font(PracticeWords.count(text) > 14 ? .title3.weight(.semibold) : .title2.weight(.bold))
+      .font(PracticeWords.count(text) > 14 ? .title3.weight(.semibold) : .title.bold())
       .fixedSize(horizontal: false, vertical: true)
   }
 
@@ -91,7 +91,6 @@ private struct PlayReferenceButton: View {
 
 /// Shown while the full clip a practice came from is still on this iPhone.
 struct SavedPhraseCard: View {
-  @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
   let clip: WorkingClip
   let hidesWords: Bool
@@ -103,11 +102,8 @@ struct SavedPhraseCard: View {
         .foregroundStyle(Studio.secondary)
       // Choosing a phrase shows the words, so this waits until they are shown again.
       if !hidesWords {
-        SoftButton(title: "Choose another phrase") {
-          app.path = []
-          model.resumeClip(clip)
-        }
-        .disabled(!model.canRecordTake)
+        SoftButton(title: "Choose another phrase") { model.resumeClip(clip) }
+          .disabled(!model.canRecordTake)
       }
       TextButton(title: "Finish clipping…") { finishing = clip }.frame(maxWidth: .infinity)
     }

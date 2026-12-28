@@ -120,7 +120,7 @@
       self.words = words
     }
 
-    func start(url: URL, alongPlayback: Bool) throws {
+    func start(url: URL) throws {
       let number = count % max(1, available) + 1
       count += 1
       let source = folder.appendingPathComponent("mic-\(number).wav")
@@ -146,10 +146,6 @@
     }
 
     var recordedTime: TimeInterval? { started.map { Date().timeIntervalSince($0) } ?? 0 }
-    var inputName: String { "iPhone microphone" }
-    var usesHeadphones: Bool {
-      ProcessInfo.processInfo.environment["ICHIDO_RIG_HEADPHONES"] == "1"
-    }
 
     func peakLevel() -> Float {
       guard !peaks.isEmpty, let time = recordedTime else { return -80 }

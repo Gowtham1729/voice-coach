@@ -239,6 +239,7 @@ struct MeasurementsScreen: View {
       }
       Text(text).font(.subheadline).foregroundStyle(Studio.secondary)
     }
+    .fixedSize(horizontal: false, vertical: true)
     .padding(.vertical, 4)
     .accessibilityElement(children: .combine)
   }
