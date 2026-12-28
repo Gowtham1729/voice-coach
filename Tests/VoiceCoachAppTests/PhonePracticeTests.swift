@@ -496,7 +496,52 @@
       #expect(!app.player.isPlaying)
     }
 
-    @Test("Leaving a recording stops its sound, and leaving the practice closes it")
+    @Test("A clip started in Practice goes on in its own details and back, playing or paused")
+    func soundFollowsItsRow() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [0, 0, 0])
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      let clips = phone.session.takes.map { SoundClip(take: $0, in: phone.session) }
+      let reference = SoundClip(reference: try #require(phone.session.mimicReference))
+
+      app.player.toggle(clips[1])
+      app.path.append(.details(clips[1].id))
+      #expect(app.player.isPlaying(clips[1]))
+      app.path.append(.measurements(clips[1].id))
+      app.path = [.practice]
+      #expect(app.player.isPlaying(clips[1]))
+
+      app.player.seek(clips[1], to: 0.7)
+      app.player.pause()
+      app.path.append(.details(clips[1].id))
+      #expect(!app.player.isPlaying && app.player.time(in: clips[1]) == 0.7)
+      app.path.removeLast()
+      #expect(!app.player.isPlaying && app.player.time(in: clips[1]) == 0.7)
+
+      // Another recording's details don't show it.
+      app.player.toggle(clips[1])
+      app.path.append(.details(clips[2].id))
+      #expect(!app.player.isPlaying && app.player.current == nil)
+
+      // The reference is shown beside every recording.
+      app.player.toggle(reference)
+      app.path.removeLast()
+      app.path.append(.details(clips[0].id))
+      #expect(app.player.isPlaying(reference))
+      app.path.append(.compare(clips[0].id, word: nil))
+      #expect(app.player.isPlaying(reference))
+
+      app.player.toggle([.word(0.5...0.8, in: reference)], label: "word")
+      app.path = [.practice]
+      #expect(app.player.current == nil)
+      app.player.toggle(clips[0])
+      app.path = []
+      #expect(app.player.current == nil)
+    }
+
+    @Test("Another recording's details stop the sound, and leaving the practice closes it")
     func navigation() throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }

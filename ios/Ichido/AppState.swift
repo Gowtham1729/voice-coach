@@ -126,11 +126,17 @@ final class AppState {
     }
   }
 
-  /// A full recording keeps playing between the screens about it. A single word never does.
+  /// A full clip plays on, or stays paused, while the next screen shows it too: Practice shows
+  /// them all, and the screens of a recording show it and the reference. A single word never does.
   private func staysOnSound(from old: [Route]) -> Bool {
-    guard player.current?.range == nil else { return false }
-    if let from = old.last?.recording, from == path.last?.recording { return true }
-    return path.last?.isPlayback == true || (old.last?.isPlayback == true && path.count < old.count)
+    guard let current = player.current, current.range == nil, let screen = path.last else {
+      return false
+    }
+    if screen == .practice { return old.contains(.practice) }
+    if let recording = screen.recording {
+      return current.clip.isReference || current.clip.id == recording
+    }
+    return screen.isPlayback
   }
 
   /// Shared code moves to a new clip or a finished practice by setting its destination.
