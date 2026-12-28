@@ -14,6 +14,8 @@ struct CaptureActivityWidget: Widget {
         DynamicIslandExpandedRegion(.bottom) {
           CapturePanel(status: status, captureID: context.attributes.captureID)
             .padding(.horizontal, 4)
+            // iOS cuts off whatever is taller than 160 points.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
       } compactLeading: {
         CaptureSymbol(status: status)
@@ -153,7 +155,7 @@ private struct CapturePanel: View {
     VStack(spacing: 12) {
       HStack(spacing: 8) {
         CaptureSymbol(status: status).accessibilityHidden(true)
-        Text(status.title).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+        Text(status.title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
         Spacer(minLength: 8)
         CaptureTime(status: status)
           .font(.headline)
