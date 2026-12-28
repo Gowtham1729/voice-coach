@@ -6,6 +6,17 @@ struct RootView: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
   @Environment(\.scenePhase) private var scenePhase
+  #if ICHIDO_SCENARIOS
+    @Environment(ScenarioHost.self) private var scenarioHost: ScenarioHost?
+  #endif
+
+  /// Files from the share sheet. They are the person's own, so a test scenario never gets them.
+  private var inbox: SharedInbox? {
+    #if ICHIDO_SCENARIOS
+      if scenarioHost?.active != nil { return nil }
+    #endif
+    return .live
+  }
 
   var body: some View {
     @Bindable var app = app
@@ -14,6 +25,7 @@ struct RootView: View {
         .navigationDestination(for: Route.self) { screen($0) }
     }
     .background(TapSequence.Watcher())
+    .opensSharedClips(from: inbox, model: model, app: app)
     .modifier(ErrorAlert())
     .answersAudioControl(app)
     .alert(

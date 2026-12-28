@@ -1,9 +1,8 @@
 import SwiftUI
 import UIKit
-import VoiceCoachCore
 
 extension View {
-  /// Opens a file from the share sheet in Choose a phrase. Without an inbox, nothing is taken.
+  /// Opens files from the share sheet in Choose a phrase. Without an inbox, nothing is taken.
   func opensSharedClips(from inbox: SharedInbox?, model: AppModel, app: AppState) -> some View {
     modifier(SharedClipOpening(inbox: inbox, model: model, app: app))
   }
@@ -19,19 +18,15 @@ private struct SharedClipOpening: ViewModifier {
   private struct Moment: Equatable {
     let isActive: Bool
     let isInLibrary: Bool
-    let library: ObjectIdentifier
   }
 
   func body(content: Content) -> some View {
-    let moment = Moment(
-      isActive: scenePhase == .active, isInLibrary: app.path.isEmpty,
-      library: ObjectIdentifier(model))
+    let moment = Moment(isActive: scenePhase == .active, isInLibrary: app.path.isEmpty)
     content
       .onChange(of: moment.isActive, initial: true) { if moment.isActive { opener.appCameBack() } }
       .task(id: moment) {
         model.sharedInbox = inbox
-        guard moment.isActive else { return }
-        await opener.openWaiting(model: model, app: app)
+        if moment.isActive { await opener.openWaiting(in: app) }
       }
   }
 }
@@ -58,14 +53,15 @@ final class SharedClipOpener {
 
   /// Returns once no file waits. Until then it looks again every second, because recording, saving
   /// and a sheet all end in their own way.
-  func openWaiting(model: AppModel, app: AppState) async {
-    while !Task.isCancelled, openNext(model: model, app: app) {
+  func openWaiting(in app: AppState) async {
+    while !Task.isCancelled, openNext(in: app) {
       try? await Task.sleep(for: .seconds(1))
     }
   }
 
   /// True while a file still waits for its turn.
-  func openNext(model: AppModel, app: AppState) -> Bool {
+  func openNext(in app: AppState) -> Bool {
+    let model = app.model
     // An unreadable library may already have the practice, so nothing is taken or cleared.
     guard let inbox = model.sharedInbox, !model.libraryLoadFailed else { return false }
     let fromAnyScreen = justCameBack
@@ -73,7 +69,7 @@ final class SharedClipOpener {
     // Not while the app is busy, which may be with reading one of these files.
     if model.canRecordTake { inbox.removeOld() }
     guard let file = waiting(in: inbox).first else { return false }
-    guard isFree(model: model, app: app, fromAnyScreen: fromAnyScreen) else { return true }
+    guard isFree(app, fromAnyScreen: fromAnyScreen) else { return true }
     tried.insert(file.id)
     open(file, from: inbox, in: model)
     return !waiting(in: inbox).isEmpty
@@ -94,8 +90,12 @@ final class SharedClipOpener {
     inbox.files().filter { !tried.contains($0.id) }
   }
 
-  private func isFree(model: AppModel, app: AppState, fromAnyScreen: Bool) -> Bool {
-    let isOnScreen = fromAnyScreen ? app.path.allSatisfy(\.onlyShowsWhatIsSaved) : app.path.isEmpty
+  private func isFree(_ app: AppState, fromAnyScreen: Bool) -> Bool {
+    let model = app.model
+    // A practice without a library entry still waits for its first recording to be saved.
+    let onlyShowsWhatIsSaved =
+      app.session != nil && app.draft == nil && app.path.allSatisfy(\.onlyShowsWhatIsSaved)
+    let isOnScreen = app.path.isEmpty || fromAnyScreen && onlyShowsWhatIsSaved
     return isOnScreen && model.canRecordTake && model.mimicPhase == .ready && model.openClip == nil
       && model.mimicDraft == nil && !app.recorder.isBusy && app.recorder.failedDraftID == nil
       && !app.player.isPlaying && !isCovered()

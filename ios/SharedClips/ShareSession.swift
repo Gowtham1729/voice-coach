@@ -90,7 +90,7 @@ final class ShareSession {
             guard !progress.isCancelled else { throw CancellationError() }
             guard let file else { throw ShareProblem.notDelivered }
             return try inbox.stage(
-              file, as: id, name: name ?? "",
+              file, as: id, name: name ?? ownName(of: file, type: type) ?? "",
               fileExtension: fileExtension(of: file, type: type))
           })
       }
@@ -111,6 +111,12 @@ final class ShareSession {
         continuation.resume(returning: url?.deletingPathExtension().lastPathComponent)
       }
     }
+  }
+
+  /// Nil when the system made it up from the type, like “QuickTime movie”.
+  private nonisolated static func ownName(of file: URL, type: UTType) -> String? {
+    let name = file.deletingPathExtension().lastPathComponent
+    return name == type.localizedDescription ? nil : name
   }
 
   /// Ichido tells sound from video by the extension, so a missing or unrelated one is replaced.

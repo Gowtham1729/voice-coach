@@ -49,6 +49,19 @@
       }
     }
 
+    @Test("A file without any other name keeps the one it arrives with")
+    func namedByFile() async throws {
+      try await withInbox { inbox, folder in
+        let file = SlowFile(try SharedMedia.sound(in: folder, name: "IMG_0001.m4a"))
+        let session = ShareSession(items: [.of(file.provider)], inbox: inbox)
+        let task = session.start()
+        try await file.wasAskedFor()
+        file.deliver()
+        await task?.value
+        #expect(inbox.files().map(\.url.lastPathComponent) == ["IMG_0001.m4a"])
+      }
+    }
+
     @Test("Links, text, pictures and several files at once are turned down")
     func unsupported() async throws {
       try await withInbox { inbox, folder in

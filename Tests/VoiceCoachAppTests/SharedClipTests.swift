@@ -39,7 +39,7 @@
       /// True while a file still waits.
       @discardableResult
       func look() -> Bool {
-        let waits = opener.openNext(model: phone.model, app: app)
+        let waits = opener.openNext(in: app)
         app.follow(phone.model.destination)
         return waits
       }
@@ -131,6 +131,9 @@
         setup.isCovered = true
         #expect(setup.look() && app.path.isEmpty)
         setup.isCovered = false
+        app.start(.freeSpeech)
+        setup.comeBack()
+        #expect(setup.look() && app.path == [.practice] && app.session == nil)
         app.path = [.writeLine]
         setup.comeBack()
         #expect(setup.look() && app.path == [.writeLine])
