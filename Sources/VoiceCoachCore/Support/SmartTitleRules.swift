@@ -16,7 +16,8 @@ public enum SmartTitleRules {
   public static func transcriptPassesGates(_ text: String) -> Bool {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard trimmed.count >= minTranscriptCharacters else { return false }
-    return wordCount(trimmed) >= minTranscriptWords
+    let words = trimmed.split(whereSeparator: \.isWhitespace)
+    return words.filter { $0.contains(where: \.isLetter) }.count >= minTranscriptWords
   }
 
   public static func clipTranscript(_ text: String) -> String {
@@ -32,7 +33,7 @@ public enum SmartTitleRules {
       .trimmingCharacters(in: .whitespacesAndNewlines)
       .trimmingCharacters(in: wrappingCharacters)
       .trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !title.isEmpty else { return nil }
+    guard title.contains(where: \.isLetter), !title.contains(where: \.isNewline) else { return nil }
     guard title.count <= maxTitleCharacters else { return nil }
 
     let words = wordCount(title)

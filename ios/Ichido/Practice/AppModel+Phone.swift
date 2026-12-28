@@ -47,6 +47,7 @@ extension AppModel {
   }
 
   func setHidesWords(_ hides: Bool, for id: UUID) {
+    if hides { pendingTitles[id]?.cancel() }
     let number = practiceNumbers[id]
     updateState(id) {
       $0.hidesWords = hides
@@ -104,6 +105,7 @@ extension AppModel {
   func rename(_ id: UUID, to name: String) {
     let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty else { return }
+    pendingTitles[id]?.cancel()
     update(id) { session in
       session.name = name
       session.state = session.state ?? PracticeState()

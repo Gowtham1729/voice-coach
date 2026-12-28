@@ -1,9 +1,6 @@
 import Foundation
 import FoundationModels
-import OSLog
 import VoiceCoachCore
-
-private let smartTitleLog = Logger(subsystem: "com.gowtham.voicecoach", category: "SmartTitle")
 
 /// On-device Apple Foundation Models title suggestions. Soft-fails to `nil`.
 enum SmartTitleGenerator {
@@ -57,25 +54,15 @@ enum SmartTitleGenerator {
   }
 
   static func suggestTitle(from transcript: String) async -> String? {
-    guard AutoTitlePreference.isEnabled else {
-      smartTitleLog.debug("skip: preference off")
-      return nil
-    }
-    guard SmartTitleRules.transcriptPassesGates(transcript) else {
-      smartTitleLog.debug("skip: transcript gates")
-      return nil
-    }
-
-    let modelStatus = status
-    guard modelStatus == .available else {
-      smartTitleLog.notice("skip: Foundation Models \(modelStatus.settingsLabel, privacy: .public)")
-      return nil
-    }
+    guard AutoTitlePreference.isEnabled, !Task.isCancelled,
+      SmartTitleRules.transcriptPassesGates(transcript), status == .available
+    else { return nil }
 
     let clipped = SmartTitleRules.clipTranscript(transcript)
     if let title = await generateGuidedTitle(clipped: clipped) {
       return title
     }
+    guard !Task.isCancelled, AutoTitlePreference.isEnabled else { return nil }
     return await generatePlainTitle(clipped: clipped)
   }
 
@@ -91,9 +78,8 @@ enum SmartTitleGenerator {
         to: "Name this practice take from the transcript:\n\(clipped)",
         generating: PracticeTitle.self
       )
-      return acceptedTitle(response.content.title, source: "generable")
+      return SmartTitleRules.sanitize(response.content.title)
     } catch {
-      smartTitleLog.error("generable failed: \(error.localizedDescription, privacy: .public)")
       return nil
     }
   }
@@ -104,21 +90,10 @@ enum SmartTitleGenerator {
       let response = try await session.respond(
         to: "Name this practice take in 3 to 6 words. Reply with the title only.\n\(clipped)"
       )
-      return acceptedTitle(response.content, source: "plain")
+      return SmartTitleRules.sanitize(response.content)
     } catch {
-      smartTitleLog.error("plain failed: \(error.localizedDescription, privacy: .public)")
       return nil
     }
-  }
-
-  private static func acceptedTitle(_ raw: String, source: String) -> String? {
-    guard let title = SmartTitleRules.sanitize(raw) else {
-      smartTitleLog.notice(
-        "skip: \(source, privacy: .public) sanitize rejected '\(raw, privacy: .public)'")
-      return nil
-    }
-    smartTitleLog.info("title (\(source, privacy: .public)): \(title, privacy: .public)")
-    return title
   }
 }
 
