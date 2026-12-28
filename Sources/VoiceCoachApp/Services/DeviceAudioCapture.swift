@@ -6,6 +6,10 @@
   enum DeviceAudio {
     @MainActor
     static var isAvailable: Bool {
+      #if DEBUG && targetEnvironment(simulator)
+        // The simulator rig plays the part of another app.
+        if ProcessInfo.processInfo.environment["ICHIDO_RIG_APP_AUDIO"] == "1" { return true }
+      #endif
       #if canImport(ScreenCaptureKit)
         if #available(iOS 27, *) { return SCContentSharingPicker.shared.isAvailable }
       #endif

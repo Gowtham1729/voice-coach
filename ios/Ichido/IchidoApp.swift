@@ -9,7 +9,7 @@ struct IchidoApp: App {
   #endif
 
   init() {
-    PickedMovie.removeCopies()
+    PickedClip.removeCopies()
     #if ICHIDO_SCENARIOS
       _scenarios = State(initialValue: ScenarioHost(openReal: Self.openLibrary))
     #else
@@ -17,6 +17,7 @@ struct IchidoApp: App {
     #endif
   }
 
+  /// The person's own library. Test scenarios are opened elsewhere and never get the sample.
   private static func openLibrary() -> (model: AppModel, app: AppState) {
     var model: AppModel?
     var access = MicrophoneAccess.system
@@ -25,6 +26,7 @@ struct IchidoApp: App {
       if model != nil { access = SimulatorRig.access }
     #endif
     let opened = model ?? AppModel()
+    if opened.isNewLibrary { Task { await opened.addSample() } }
     return (opened, AppState(model: opened, access: access))
   }
 

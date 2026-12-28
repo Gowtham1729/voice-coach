@@ -30,8 +30,10 @@
       #expect(sample.sessions.count == 4)
       let review = try #require(sample.sessions.first { $0.name == "Moving the review" })
       host.library.app.open(review.id)
-      guard case .suggestion(let suggestion) = host.library.app.insight else {
-        Issue.record("No suggestion: \(String(describing: host.library.app.insight))")
+      let newest = try #require(review.completeTakes.last)
+      let insight = host.library.app.insight(for: newest)
+      guard case .suggestion(let suggestion) = insight else {
+        Issue.record("No suggestion: \(String(describing: insight))")
         return
       }
       #expect(suggestion.word == "Thursday")

@@ -1,24 +1,29 @@
-# Listening and retrying on iPhone
+# Practicing on iPhone
 
-Open a line in Library. Tap **Record**, say the line and tap **Stop**. The recording saves in the same practice. Listen, try the suggestion and record again. With a timed reference, **Compare** follows the words as they play. **History** lets you return to another recording.
+Library opens with two buttons. **Record** starts the microphone and makes a free speech practice. **App audio** records another app through screen sharing, on iPhones that support it. **More** imports a clip from Files or Photos. Choose a phrase in the clip and tap **Create practice**. The practice opens, ready to record.
 
-| Practice | Compare | After recording again |
-| --- | --- | --- |
-| ![Sentence, coaching tip, player and Record](screenshots/listening/practice.png) | ![Words following the current recording](screenshots/listening/words.png) | ![Feedback comparing the two recordings](screenshots/listening/retry.png) |
+In a practice, tap **Record**, speak and tap **Stop**. Each recording appears below the reference, newest first. Play it there, tap **Compare** to see it next to the reference, or open its details for the transcript and the charts.
+
+| Library | Practice | Recording details | Compare |
+| --- | --- | --- | --- |
+| ![Two buttons under the list of practices](screenshots/library-first/library.png) | ![The reference above three recordings](screenshots/library-first/practice.png) | ![Reference and Recording 2 with Compare](screenshots/library-first/details.png) | ![The words of both clips](screenshots/library-first/compare.png) |
 
 ## What to check
 
 | Action | Expected behavior |
 | --- | --- |
-| Tap different suggestions while choosing a phrase. | The previous preview stops. One checkmark and one pair of trim handles move to the new phrase. Tapping the same phrase replays it. Create practice saves only the checked phrase. |
-| Choose Reference, You or Both. | Play starts a whole clip. Both plays the reference and then your recording. Pause, scrub and resume work in either half. |
-| Open Compare during playback. | The same voice and position continue. Switching between Words, Pitch, Timing and Emphasis keeps the sound going. Back returns to Practice. |
-| Tap a word or timing bar in Compare. | The player moves to that word. A paused player stays paused. A playing one continues through the following words. Use the ear button to hear just the word. |
-| Preview a previous recording in History. | The current checkmark stays put. Tapping the recording name selects it and returns to Practice. Latest returns to the newest complete recording. |
-| Record without a reference or without aligned words. | Analysis shows the individual recording. Its pitch, loudness and spectrum cursors follow playback. |
+| Allow the microphone for the first time. | Nothing records. The cue says “Microphone ready. Tap Record to start.” |
+| Double-tap Record. | One recording starts and keeps going. |
+| Leave the app or take a call while recording. | What was said is saved and marked **Stopped early**. |
+| Tap the round button of an older recording, then its row. | The recording plays in the list and keeps playing in its details. |
+| Open Compare from an older recording. | The same recording, voice and position continue. Back returns to that recording. |
+| Tap Compare on a recording that is noisy, stopped early or has different words. | A short message gives the reason. Nothing opens, and no hidden word is shown. |
+| Tap a word or a timing bar in Compare. | The player moves to that word. A paused player stays paused. **Compare “Friday”** plays only that word, the reference first. |
+| Tap different phrases in Choose a phrase. | One checkmark and one selection move to the new phrase. Create practice saves only that phrase. |
+| Tap **Create practice**, even twice. | The practice opens with its reference. Nothing plays or records, no question follows, and Library doesn’t offer the clip again. |
+| Create a practice while the iPhone is full. | An error appears. The clip and the selection stay, so Create practice works again later. |
+| Go back from Choose a phrase before creating a practice. | Ichido asks whether to keep the full clip for 24 hours, and asks again before deleting it. |
+| Use a narrow iPhone or large text. | **App audio** and **Record** move above each other before a word is cut off. |
+| Delete one recording, then the practice. | The reference and the other recordings stay, and keep their numbers. The practice names how many recordings go with it. |
 
-| Choose a phrase | Timing | Pitch | History |
-| --- | --- | --- | --- |
-| ![The second phrase previewing](screenshots/listening/pick.png) | ![Timing follows a word](screenshots/listening/timing.png) | ![Pitch follows the sound](screenshots/listening/pitch.png) | ![Three saved recordings](screenshots/listening/history.png) |
-
-These are iPhone 18 Pro and iPhone SE simulator captures with the debug fixture. On a real phone, check the first syllable, speaker and Bluetooth timing, interruptions, device audio capture, VoiceOver and a longer recording with a transcript that differs from its reference.
+The pictures are simulator captures of the sample practices. [Open questions](open-questions.md) lists what still needs a real iPhone.

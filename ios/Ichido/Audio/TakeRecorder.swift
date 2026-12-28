@@ -5,12 +5,10 @@ import UIKit
 import VoiceCoachCore
 import VoiceCoachSession
 
-/// What Record take is asked to do. Fixed when the button is tapped.
+/// What Record is asked to do. Fixed when the button is tapped.
 struct TakeRequest {
   var sessionID: UUID
   var newPractice: NewPractice?
-  var start: PracticeStart = .direct
-  var reference: SoundClip?
   var target: TargetFocus?
   var lineRevision: String?
 }
@@ -32,16 +30,13 @@ struct MicrophoneAccess {
     request: { await AVAudioApplication.requestRecordPermission() })
 }
 
-/// Takes one recording from the tap on Record take to a saved take: lead-in, countdown, microphone,
-/// Stop and saving. Every way out returns to `.ready`, and nothing starts again by itself.
+/// Takes one recording from the tap on Record to a saved take: microphone, Stop and saving. Every
+/// way out returns to `.ready`, and nothing starts again by itself.
 @MainActor
 @Observable
 final class TakeRecorder {
   enum Phase: Equatable {
     case ready
-    /// Listen & Repeat plays the whole reference first.
-    case listening
-    case countdown(Int)
     /// The microphone was asked for and hasn't delivered sound yet.
     case starting
     case recording
@@ -49,6 +44,7 @@ final class TakeRecorder {
   }
 
   static let maximumDuration: TimeInterval = 90
+  static let readyCue = "Microphone ready. Tap Record to start."
   static let minimumDuration = AppModel.minimumCaptureDuration
 
   private(set) var phase = Phase.ready
@@ -57,7 +53,6 @@ final class TakeRecorder {
   /// One loudness value from 0 to 1 for each twentieth of a second.
   private(set) var levels: [Float] = []
   private(set) var isTooLoud = false
-  private(set) var inputName = ""
   /// Recordings that still need saving, oldest first.
   private(set) var drafts: [TakeDraft] = []
   private(set) var needsRecoveryRetry = false
@@ -66,7 +61,8 @@ final class TakeRecorder {
   /// Set when Retry saving failed too.
   private(set) var retriedDraftID: UUID?
   private(set) var microphoneIsDenied = false
-  private(set) var usesHeadphones = false
+  /// Access was given a moment ago. The microphone is still off until the next tap on Record.
+  private(set) var wasJustAllowed = false
   /// A short explanation in Practice after an attempt that saved nothing.
   var message: String? { didSet { if let message { announce(message) } } }
   /// The take that was just saved, once.
@@ -76,21 +72,16 @@ final class TakeRecorder {
   @ObservationIgnored private let player: SoundPlayer
   @ObservationIgnored private let store: TakeDrafts
   @ObservationIgnored private let access: MicrophoneAccess
-  @ObservationIgnored private let second: Duration
   @ObservationIgnored private var draft: TakeDraft?
   @ObservationIgnored private var run: Task<Void, Never>?
   @ObservationIgnored private var timer: Timer?
   @ObservationIgnored private var loudUntil: TimeInterval = 0
   @ObservationIgnored private var isRequestingAccess = false
 
-  init(
-    model: AppModel, player: SoundPlayer, access: MicrophoneAccess = .system,
-    second: Duration = .seconds(1)
-  ) {
+  init(model: AppModel, player: SoundPlayer, access: MicrophoneAccess = .system) {
     self.model = model
     self.player = player
     self.access = access
-    self.second = second
     store = TakeDrafts(storageRoot: model.storageLocation)
     let stop: () -> Void = { [weak self] in self?.systemStopped() }
     model.recorder.onSystemStop = stop
@@ -98,16 +89,6 @@ final class TakeRecorder {
     // Without a readable library a draft can't be matched to it, so nothing is touched.
     recoverDrafts()
     refreshAccess()
-    usesHeadphones = model.recorder.usesHeadphones
-    NotificationCenter.default.addObserver(
-      forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        guard let self else { return }
-        self.usesHeadphones = self.model.recorder.usesHeadphones
-        self.inputName = self.model.recorder.inputName
-      }
-    }
   }
 
   func recoverDrafts() {
@@ -132,6 +113,10 @@ final class TakeRecorder {
   func hasAudio(_ draft: TakeDraft) -> Bool { store.hasAudio(draft.id) }
   func audioURL(_ draft: TakeDraft) -> URL { store.audioURL(draft.id) }
   func refreshAccess() { microphoneIsDenied = access.status() == .denied }
+  func clearMessages() {
+    message = nil
+    wasJustAllowed = false
+  }
 
   // MARK: - Starting
 
@@ -140,63 +125,21 @@ final class TakeRecorder {
       model.requireWritableLibrary(), draft(for: request.sessionID) == nil
     else { return }
     player.stop()
-    message = nil
+    clearMessages()
     switch access.status() {
     case .denied: microphoneIsDenied = true
     case .undetermined:
-      // Allowing the microphone doesn't start it. The person taps Record take again when ready.
+      // Allowing the microphone doesn't start it. The person taps Record again when ready.
       isRequestingAccess = true
       Task {
-        microphoneIsDenied = !(await access.request())
+        wasJustAllowed = await access.request()
+        microphoneIsDenied = !wasJustAllowed
+        announce(wasJustAllowed ? Self.readyCue : "Microphone access is off.")
         isRequestingAccess = false
       }
     case .granted:
-      if request.start != .direct, let reference = request.reference,
-        !FileManager.default.fileExists(atPath: reference.url.path)
-      {
-        message = "The reference audio is missing. Your recordings are still here."
-        return
-      }
       self.request = request
       player.keepsSession = true
-      switch request.start {
-      case .listenAndRepeat: listen(request)
-      case .speakAlong: countDown()
-      case .direct: startMicrophone()
-      }
-    }
-  }
-
-  private func listen(_ request: TakeRequest) {
-    guard let reference = request.reference else { return startMicrophone() }
-    phase = .listening
-    player.play([SoundItem(clip: reference)], label: "lead-in") { [weak self] completed in
-      guard let self, phase == .listening else { return }
-      if completed { return countDown() }
-      let failed = player.failed
-      cancel()
-      if failed { message = "The reference couldn’t be played. Nothing was recorded." }
-    }
-  }
-
-  /// Skips this playback once. The two seconds to get ready stay.
-  func skipToCountdown() {
-    guard phase == .listening else { return }
-    phase = .countdown(2)
-    player.stop()
-    countDown()
-  }
-
-  private func countDown() {
-    phase = .countdown(2)
-    run = Task { [weak self, second] in
-      for number in [2, 1] {
-        guard let self, !Task.isCancelled else { return }
-        phase = .countdown(number)
-        announce("\(number)")
-        try? await Task.sleep(for: second)
-      }
-      guard let self, !Task.isCancelled else { return }
       startMicrophone()
     }
   }
@@ -207,7 +150,7 @@ final class TakeRecorder {
     let draft = TakeDraft(
       id: UUID(), sessionID: request.sessionID, createdAt: Date(),
       newPractice: request.newPractice, lineRevision: request.lineRevision,
-      style: request.start.style, target: request.target,
+      style: PracticeStart.direct.style, target: request.target,
       localeIdentifier: model.localeForTake(in: request.sessionID)?.identifier)
     self.draft = draft
     run = Task { [weak self] in
@@ -216,8 +159,7 @@ final class TakeRecorder {
       guard let self, !Task.isCancelled else { return }
       do {
         try store.write(draft)
-        try model.recorder.start(
-          url: store.audioURL(draft.id), alongPlayback: request.start == .speakAlong)
+        try model.recorder.start(url: store.audioURL(draft.id))
         try await waitForSound()
       } catch {
         guard !Task.isCancelled else { return }
@@ -227,7 +169,7 @@ final class TakeRecorder {
         return
       }
       guard !Task.isCancelled else { return }
-      beginLive(request)
+      beginLive()
     }
   }
 
@@ -239,26 +181,17 @@ final class TakeRecorder {
     }
   }
 
-  private func beginLive(_ request: TakeRequest) {
+  private func beginLive() {
     elapsed = 0
     levels = []
     isTooLoud = false
     loudUntil = 0
-    inputName = model.recorder.inputName
     phase = .recording
     model.isRecording = true
     UIApplication.shared.isIdleTimerDisabled = true
     // Felt, not spoken: a voice now would end up in the take.
     UINotificationFeedbackGenerator().notificationOccurred(.success)
     startTimer()
-    if request.start == .speakAlong, let reference = request.reference {
-      player.play([SoundItem(clip: reference)], label: SoundPlayer.alongLabel)
-      // Speaking along to silence isn't what was asked for.
-      if player.failed {
-        abandon()
-        message = "The reference couldn’t be played. Nothing was recorded."
-      }
-    }
   }
 
   private func startTimer() {
@@ -287,10 +220,7 @@ final class TakeRecorder {
 
   /// Before the microphone is live. Late callbacks find a cancelled task and do nothing.
   func cancel() {
-    switch phase {
-    case .listening, .countdown, .starting: abandon()
-    default: break
-    }
+    if phase == .starting { abandon() }
   }
 
   func discard() {
@@ -304,7 +234,7 @@ final class TakeRecorder {
   func systemStopped() {
     switch phase {
     case .recording: finish(partial: true)
-    case .listening, .countdown, .starting:
+    case .starting:
       abandon()
       message = "The recording didn’t start because something interrupted it. Try again."
     case .ready, .saving: player.stop()
@@ -319,7 +249,7 @@ final class TakeRecorder {
       message =
         partial
         ? "The recording stopped too soon. Nothing was saved."
-        : "That was too short. Nothing was saved."
+        : "That was too short to save. Hold on a little longer next time."
       return
     }
     phase = .saving
@@ -348,8 +278,6 @@ final class TakeRecorder {
 
   /// Back to ready with nothing kept from this attempt.
   private func abandon() {
-    // First, so the player's stop isn't read as the end of the lead-in.
-    phase = .ready
     closeMicrophone()
     if let draft { store.remove(draft.id) }
     reset()

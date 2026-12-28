@@ -15,14 +15,15 @@ extension PracticeClipEditor {
   }
 }
 
-/// A row has one action for its text, time and checkmark.
+/// Cuts one phrase out of a longer clip. Tapping a phrase selects and plays it, and changes nothing
+/// else.
 struct ChoosePhrasesScreen: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
   @State private var editor = PracticeClipEditor()
-  @State private var confirmsDiscard = false
-  /// Sound recorded from another app exists only here. A file or a video is still where it was.
-  private var isOnlyCopy: Bool { model.mimicDraft?.source == .systemAudio }
+  @State private var adjusts = false
+  @State private var asksToKeep = false
+  @State private var deleting: WorkingClip?
 
   private var selection: PracticeClipSelection { editor.activeSelection }
 
@@ -38,23 +39,35 @@ struct ChoosePhrasesScreen: View {
     .background(Studio.background)
     .navigationTitle("Choose a phrase")
     .navigationBarTitleDisplayMode(.inline)
-    .navigationBarBackButtonHidden(model.practiceClipCreationProgress != nil || isOnlyCopy)
+    // The swipe back goes with the button, so the question can't be skipped.
+    .navigationBarBackButtonHidden()
     .toolbar {
-      if isOnlyCopy, model.practiceClipCreationProgress == nil {
+      if model.practiceClipCreationProgress == nil {
         ToolbarItem(placement: .topBarLeading) {
-          Button("Back", systemImage: "chevron.left") { confirmsDiscard = true }
+          Button("Back", systemImage: "chevron.left") {
+            app.player.stop()
+            // Until an import can be read, there is nothing to keep.
+            if model.openClip == nil { close() } else { asksToKeep = true }
+          }
+          .tint(.primary)
         }
       }
     }
-    .alert("Discard this clip?", isPresented: $confirmsDiscard) {
-      Button("Discard clip", role: .destructive) { app.path.removeAll { $0 == .clip } }
-      Button("Keep clip", role: .cancel) {}
+    .alert("Keep the full clip?", isPresented: $asksToKeep) {
+      Button("Keep for 24 hours") {
+        model.keepOpenClip()
+        close()
+      }
+      Button("Delete full clip…", role: .destructive) { deleting = model.openClip }
+      Button("Cancel", role: .cancel) {}
     } message: {
-      Text("The recording will be deleted. You can’t undo this.")
+      Text("No practice was saved from it yet. You can return within 24 hours.")
     }
+    .deleteClipQuestion($deleting, onDelete: close)
     .onChange(of: model.mimicDraft?.id, initial: true) {
       guard let draft = model.mimicDraft else { return }
       editor = PracticeClipEditor(clips: model.suggestedPracticeClips, duration: draft.duration)
+      adjusts = editor.clips.isEmpty
     }
     // A clip that can't be used closes this screen, and an alert says why.
     // A clip that became a practice has moved the destination on, and that practice opens instead.
@@ -70,21 +83,9 @@ struct ChoosePhrasesScreen: View {
   private func page(_ draft: MimicReferenceDraft) -> some View {
     CardPage {
       trimCard(draft)
-      if editor.clips.isEmpty {
-        if draft.transcription == nil {
-          Text("Without a transcript, choose the part by ear.")
-            .foregroundStyle(Studio.secondary).padding(.horizontal, 8)
-        }
-      } else {
+      if !editor.clips.isEmpty {
         Eyebrow("Tap a phrase to listen").padding(.horizontal, 8).padding(.top, 10)
         phrases(draft)
-        if !editor.usesCustomClip {
-          TextButton(title: "Choose a different part") {
-            app.player.stop()
-            editor.chooseCustomClip()
-          }
-          .padding(.horizontal, 8)
-        }
       }
     }
     .disabled(model.mimicIsPreparing)
@@ -93,29 +94,59 @@ struct ChoosePhrasesScreen: View {
 
   private func trimCard(_ draft: MimicReferenceDraft) -> some View {
     let range = editor.activeSelection
-    return VStack(alignment: .leading, spacing: 14) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(draft.sourceName).font(.title3.weight(.semibold)).lineLimit(2)
-        Text(
-          editor.usesCustomClip
-            ? "Drag the handles to choose the part to practice."
-            : "Drag the handles to adjust the selected phrase."
-        )
-        .foregroundStyle(Studio.secondary)
-      }
-      TrimTrack(peaks: draft.peaks, duration: draft.duration, range: range, clip: preview(draft).clip) {
-        move(to: $0, isStart: $1)
-      }
+    return VStack(alignment: .leading, spacing: 12) {
       Spread {
-        BoundaryButton(name: "Start", value: range.start) { move(to: $0, isStart: true) }
+        Text(draft.sourceName).font(.headline).lineLimit(2)
         Spacer(minLength: 0)
-        BoundaryButton(name: "End", value: range.end) { move(to: $0, isStart: false) }
+        Text(Phone.clock(draft.duration)).monospacedDigit().foregroundStyle(Studio.secondary)
       }
-      SequenceButton(
-        title: "Play selection", id: "selection", items: [preview(draft)])
+      TrimTrack(
+        peaks: draft.peaks, duration: draft.duration, range: range, isAdjustable: adjusts
+      ) { move(to: $0, isStart: $1) }
+      if adjusts {
+        adjustments(draft, range)
+      } else {
+        Spread {
+          Text("Start \(Phone.clock(range.start))")
+          Spacer(minLength: 0)
+          Text("End \(Phone.clock(range.end))")
+        }
+        .font(.subheadline.monospacedDigit()).foregroundStyle(Studio.secondary)
+        SoftButton(title: "Adjust selection…") { adjusts = true }
+      }
     }
     .card()
   }
+
+  @ViewBuilder
+  private func adjustments(
+    _ draft: MimicReferenceDraft, _ range: PracticeClipSelection
+  ) -> some View {
+    Text("Drag the handles, or tap a time to change it in small steps.").font(.subheadline)
+      .foregroundStyle(Studio.secondary)
+    Spread {
+      BoundaryButton(name: "Start", value: range.start) { move(to: $0, isStart: true) }
+      Spacer(minLength: 0)
+      BoundaryButton(name: "End", value: range.end) { move(to: $0, isStart: false) }
+    }
+    Spread {
+      let isPlaying = app.player.isPlaying(label: Self.previewLabel)
+      TextButton(
+        title: isPlaying ? "Stop" : "Play selection", symbol: isPlaying ? "stop.fill" : "play.fill"
+      ) { app.player.toggle([preview(draft)], label: Self.previewLabel) }
+      Spacer(minLength: 0)
+      if !editor.clips.isEmpty, !editor.usesCustomClip {
+        TextButton(title: "Choose a different part") {
+          app.player.stop()
+          editor.chooseCustomClip()
+        }
+      }
+    }
+  }
+
+  fileprivate static let previewLabel = "selection"
+
+  private func close() { app.path.removeAll { $0 == .clip } }
 
   private func move(to time: Double, isStart: Bool) {
     app.player.stop()
@@ -131,17 +162,16 @@ struct ChoosePhrasesScreen: View {
     VStack(spacing: 0) {
       ForEach(editor.clips) { clip in
         let selected = editor.activeID == clip.id
-        let range = editor.selection(for: clip)
+        let isPlaying = selected && app.player.isPlaying(label: Self.previewLabel)
         Button {
+          if isPlaying { return app.player.stop() }
           editor.choosePhrase(clip.id)
-          app.player.play([preview(draft)], label: "selection")
+          app.player.play([preview(draft)], label: Self.previewLabel)
         } label: {
           HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-              Text(clip.text).fontWeight(.medium).foregroundStyle(Studio.ink)
-              Text("\(Phone.clock(range.start)) – \(Phone.clock(range.end))")
-                .font(.subheadline).foregroundStyle(Studio.secondary)
-            }
+            Image(systemName: isPlaying ? "stop.fill" : "play.fill").foregroundStyle(Studio.accent)
+              .frame(width: 24).accessibilityHidden(true)
+            Text(clip.text).fontWeight(.medium).foregroundStyle(Studio.ink)
             Spacer(minLength: 0)
             if selected {
               Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Studio.accent)
@@ -150,13 +180,16 @@ struct ChoosePhrasesScreen: View {
           }
           .multilineTextAlignment(.leading)
           .padding(.horizontal, 16).padding(.vertical, 8)
-          .frame(minHeight: 64)
+          .frame(minHeight: 60)
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(clip.text)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint(selected ? "Plays this phrase again" : "Selects and plays this phrase")
+        .accessibilityHint(
+          isPlaying
+            ? "Stops" : selected ? "Plays this phrase again" : "Selects and plays this phrase"
+        )
         .background(selected ? Phone.soft.opacity(0.6) : .clear)
         if clip.id != editor.clips.last?.id { Divider().padding(.leading, 16) }
       }
@@ -171,15 +204,14 @@ struct ChoosePhrasesScreen: View {
       ProgressView("Creating practice…")
         .frame(minHeight: 50)
     } else {
-      Button {
-        app.player.stop()
-        model.createPracticeSessions(draftID: draft.id, selections: [selection])
-      } label: {
-        Text("Create practice")
-          .fontWeight(.semibold).frame(maxWidth: .infinity)
+      VStack(spacing: 10) {
+        DockCue("Only the selection is saved.")
+        DockButton(title: "Create practice") {
+          app.player.stop()
+          model.createPracticeSessions(draftID: draft.id, selections: [selection])
+        }
+        .disabled(model.mimicIsPreparing || !selection.isValid(in: editor.duration))
       }
-      .mainAction()
-      .disabled(model.mimicIsPreparing || !selection.isValid(in: editor.duration))
     }
   }
 }
@@ -190,7 +222,7 @@ private struct TrimTrack: View {
   let peaks: [Float]
   let duration: Double
   let range: PracticeClipSelection
-  let clip: SoundClip
+  let isAdjustable: Bool
   let onMove: (_ time: Double, _ isStart: Bool) -> Void
   /// Where each handle was when its drag began. A cancelled drag never reports an end, so a new
   /// one is known by its first touch.
@@ -212,13 +244,15 @@ private struct TrimTrack: View {
           .frame(width: max(0, right - left), height: height)
           .offset(x: left)
           .allowsHitTesting(false)
-        if app.player.isPlaying(label: "selection") {
+        if app.player.isPlaying(label: ChoosePhrasesScreen.previewLabel) {
           Rectangle().fill(Studio.ink).frame(width: 1.5, height: height)
             .offset(x: TimelineScale.x(for: app.player.time, duration: duration, width: width))
             .accessibilityHidden(true)
         }
-        handle(isStart: true, x: left + handleWidth / 2, width: width, height: height)
-        handle(isStart: false, x: right - handleWidth / 2, width: width, height: height)
+        if isAdjustable {
+          handle(isStart: true, x: left + handleWidth / 2, width: width, height: height)
+          handle(isStart: false, x: right - handleWidth / 2, width: width, height: height)
+        }
       }
     }
     .frame(height: 84)

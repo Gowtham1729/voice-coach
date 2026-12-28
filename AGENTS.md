@@ -21,9 +21,10 @@ Dependencies run App → Session → Core. Keep the bundle ID `com.gowtham1729.i
 
 Read `docs/brand/messaging.md`, especially **On iPhone**, before changing copy. A **practice** (`CoachingSession`) contains **takes** (`PracticeSession`) and an optional **reference** (`MimicReference`). Keep those storage names. Use **With reference** for the badge. Never call a library item a recording, “reference practice” or “quick practice”.
 
-On iPhone, **History** lists each saved take as a **Recording**. Use **Record** for the mic. Keep **Reference**, **You**, **Both**, **Transcript** and **Words**. **Both** plays the reference first, then the selected recording.
+On iPhone, each saved take is a **Recording**, named by its number. **Record** starts the mic and **App audio** records another app. Their VoiceOver labels are “Record voice” and “Record app audio”, and what each turns on is in its hint. Add no helper text under a button that repeats a label or an obvious control. Keep errors and safety notes. Keep **Reference**, **Compare**, **Transcript** and **Words**. The reference and a recording play separately. Only a button that names a word, such as **Compare “Friday”**, plays two versions, and only of that word.
 
-- Library anchors one navigation stack. `RootView` follows `AppState.path`. Use sheets only for picking or sharing. No tabs.
+- Library anchors one navigation stack. `RootView` follows `AppState.path`. Use sheets only for picking or sharing. No tabs. Imports, filters and Settings live in Library’s one **More** menu.
+- Practice lists its recordings newest first. The screens of a recording carry its ID in `Route`, so Compare, playback and Back never drift to another one. There is no selected take on screen.
 - Read the open practice through `AppState`, which forwards changes from `AppModel`. Views request actions. They never write files, launch transcription or own audio objects.
 - Use `Style/PhoneStyle.swift` and the asset catalog. Reserve Liquid Glass for system controls. Honor Reduce Motion and Reduce Transparency.
 - `InsightPicker` selects at most one insight. Show none when evidence is weak. HNR and CPP are coaching signals. Never diagnose, claim diaphragm proof, grade accents or certify fluency.
@@ -36,18 +37,20 @@ Share one item from one take at a time. When a practice hides words, omit **Repo
 
 ## Audio and saving
 
-- Only `SoundPlayer` plays audio. Only `TakeRecorder` records and saves takes. **Direct** records without playback. **Listen & Repeat** plays the reference before recording. **Speak Along** keeps it playing as the mic starts.
+- Only `SoundPlayer` plays audio. Only `TakeRecorder` records and saves takes. **Record** always records without playback. Allowing the microphone, opening a screen, coming back to the app or the second half of a double tap never starts it. Keep decoding the older start modes, which only the Mac app still offers.
 - Capture 48 kHz mono PCM. Discard below 0.6 seconds and stop at 90 seconds. Before analysis, trim recorded speech with `SilentEdges`, keeping 0.25 seconds on each side. Never trim imports automatically.
 - Write to `Drafts/` first. Work on a copy. Keep recoverable drafts across failed saves and app exits. Remove the draft after the library commits, explicit discard or rejection.
-- If a call, headset disconnect or backgrounding interrupts recording, save usable audio as a partial take. Leave the selected take unchanged. An interrupted countdown creates no take.
+- If a call, headset disconnect or backgrounding interrupts recording, save usable audio as a partial take. Leave the selected take unchanged.
 - Never save missing, empty or near-silent audio. Reject a successful transcription with no recognized text or words. Rejection leaves no library entry or temporary audio. Unavailable transcription alone should allow valid audio to save.
-- References come from import, **Use as reference…** or **Record iPhone audio**. Hide the latter unless ScreenCaptureKit is available on a real iPhone with iOS 27+ and an iOS 27+ SDK build. `Services/DeviceAudioCapture.swift` attaches only audio output, never screen or mic. Keep `screen-capture` in `ios/Info.plist`.
+- References come from import, **Use as reference…** or **App audio**. Hide the latter unless ScreenCaptureKit is available on a real iPhone with iOS 27+ and an iOS 27+ SDK build. `Services/DeviceAudioCapture.swift` attaches only audio output, never screen or mic. Keep `screen-capture` in `ios/Info.plist`.
+- **Create practice** saves one phrase and opens the practice. Never ask about the full clip afterwards. The clip a phrase is cut from stays in `WorkingClips/<clipUUID>/` only until that save, an explicit delete, or 24 hours after someone leaves it. Write the practice’s ID to the clip before the library commits and delete the clip after. At launch, delete a clip only when its practice is in the library with a reference that opens. A failed or cut-off save keeps the clip. Only an explicit **Keep for 24 hours** restarts that time. Never keep a silent capture or an unfinished import. Deleting a clip never touches saved practices or the original file.
 
 ## Library and report contracts
 
 Keep `Application Support/VoiceCoach/` inside the app container, excluded from iCloud backups. Libraries do not sync.
 
-- If `libraryLoadFailed` is true, show the load error and leave all files untouched. Block writes, cleanup and draft recovery until the library loads. Never overwrite an unreadable index with an empty library.
+- If `libraryLoadFailed` is true, show the load error and leave all files untouched. Block writes, cleanup, the sample, and draft and clip recovery until the library loads. Never overwrite an unreadable index with an empty library.
+- A new library gets one sample practice. An existing index means the library isn’t new, even when it is empty, so a deleted sample never returns. Test scenarios never add it.
 - `session-library.json` is a thin schemaVersion 3 index of metadata and take stubs. Migrate versions 1–2 on load with one backup per old version. Optional `state` stores start mode, hidden words, take numbers and partial takes.
 - Store audio under `Sessions/<sessionUUID>/` as `take-<takeUUID>.wav`, `take-<takeUUID>-imported.wav` or `reference.wav`.
 - Write `take-<takeUUID>.analysis.json` for each new or changed take, including the reference. Analysis schemaVersion 1 holds results, transcripts and words. Preserve optional `sounds` data. Renames and style edits touch only the index.
@@ -92,11 +95,12 @@ scripts/scenario.sh <simulator or iPhone UDID> [scenario]
 - The repo is public. Keep Mac recordings, names and transcripts out of git, fixtures, screenshots in PRs and reports.
 - Never pass `--remove-existing-content` to `devicectl`. It erases the app's whole data on the iPhone, including the real library. Back up `Library/Application Support/VoiceCoach` before writing to the app's container by hand.
 
-**Simulator rig** (`ios/Ichido/Debug/SimulatorRig.swift`, Debug simulator builds only) fakes the mic, transcripts and other apps' sound, and opens a given screen. Use it to test recording or to jump straight to one screen. Its environment variables start with `ICHIDO_RIG`.
+**Simulator rig** (`ios/Ichido/Debug/SimulatorRig.swift`, Debug simulator builds only) fakes the mic, its permission, transcripts and other apps' sound, and opens a given screen. Use it to test recording or to jump straight to one screen. Its environment variables start with `ICHIDO_RIG`.
 
 ## Coordination and boundaries
 
 - Gowtham sets priorities and makes product decisions. The Mac orchestrator owns follow-through across agents, from assignment through verified delivery and cleanup. At startup reconcile active Ichido tickets, running agents and open PRs. Resolve routine blockers within scope and surface unresolved ones promptly.
+- Assign complex implementation work to Claude Code using Opus 5.6 unless Gowtham requests another model. Verify the selected model when starting the agent.
 - For parallel Herdr work, the orchestrator verifies its own Codex terminal in `hc ls --table` and checks for one live `ichido-supervision` helper. On Gowtham’s Mac, if absent and available, run `~/.local/bin/ichido-supervise <orchestrator-terminal>` from the project root. The helper checks active work every ten minutes and exits with its parent. Workers must never start a second monitor.
 - Give each agent the verified coordinator address for `hc send` reports on progress, blockers and delivery. Follow up directly on missing reports and check CI and device state independently. Never treat a quiet terminal as proof of completion.
 
@@ -105,8 +109,8 @@ scripts/scenario.sh <simulator or iPhone UDID> [scenario]
 - Coordinate phone installs across worktrees. Identify the current test owner before replacing a build. Verify the signed revision and launch, and tell the orchestrator when the phone changes hands so nobody tests a stale build.
 - Before marking a fix Done in Linear, leave one short comment on its ticket. Explain in plain language what went wrong, what you changed and how you verified the improvement. Mention any remaining uncertainty. If you lack Linear access, send the text to the orchestrator to post. Check for an existing summary to avoid duplicates.
 - After verifying delivery and cleanup, the orchestrator closes the finished task's agent and tab. Leave active work and conversations still being used for review open.
-- Give agent tabs descriptive task names. Limit simultaneous builds and simulators when the Mac is busy. Before finishing, close your own simulators, remove temporary devices and scratch builds, and retain review evidence. Leave other workspaces and user devices alone.
-- For parallel work, agree on separate file ownership and preserve others’ edits. Give each agent an isolated simulator and target its UDID. Serialize scripts sharing `.build/ios` in one checkout. Assign one person or agent to install on the physical iPhone.
+- Give agent tabs descriptive task names. Run at most three simulators at once across all agents, and fewer builds when the Mac is busy. Before finishing, close your own simulators, remove temporary devices and scratch builds, and retain review evidence. Leave other workspaces and user devices alone.
+- Give each parallel implementation its own Git branch and worktree. Keep the main checkout for coordination. Reviewers can use read-only snapshots. Before integration, check changes against current main, resolve overlaps and retest the exact revision. Use your own simulator by UDID and delete it after your runs. Assign one person or agent to install on the physical iPhone.
 - Ask before adding dependencies, lowering deployment targets or introducing network or cloud analysis. Never commit `.build/`, `build/` or personal recordings. Keep `docs/screenshots/`.
 - Reserve “Update checks and optional model downloads may use the network.” for the legacy Mac website only. See `docs/marketing-website.md` for `website/` changes.
 - Run `node scripts/check-website.mjs` and `node scripts/build-website.mjs` separately from PR checks. Preview with `node scripts/serve-website.mjs`. Pushes to `main` deploy `dist/` to Firebase Hosting project `ichido-511210` at https://ichido.app/.

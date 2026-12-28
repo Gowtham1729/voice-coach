@@ -79,6 +79,11 @@ extension AppModel {
     }
   }
 
+  static func freeSpeechName(date: Date) -> String {
+    let format = Date.FormatStyle.dateTime.day().month(.abbreviated).hour().minute()
+    return "Free speech · \(date.formatted(format))"
+  }
+
   /// Adds the take and selects it in one step, or changes nothing.
   private func commit(_ take: PracticeSession, draft: TakeDraft) -> Bool {
     let previous = sessions
@@ -92,7 +97,7 @@ extension AppModel {
       session = CoachingSession(
         id: draft.sessionID,
         name: newPractice.line.map { String($0.prefix(80)) }
-          ?? RecordingTitle.make(date: draft.createdAt),
+          ?? Self.freeSpeechName(date: draft.createdAt),
         createdAt: draft.createdAt, mode: .general, prompt: newPractice.line ?? "",
         keepsRecordings: true, transcriptionLocaleIdentifier: draft.localeIdentifier)
     }

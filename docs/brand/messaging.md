@@ -59,15 +59,31 @@ The optional Understand step introduces **Words**. **Your private speaking room.
 
 ### On iPhone
 
-On iPhone, **Practice** is the activity and **Recording** is the learner’s saved voice. **History** lists those recordings. **Reference** is the example. In the player, **You** plays the selected recording and **Both** plays the reference followed by the learner. **Compare** groups **Words**, **Pitch**, **Timing** and **Emphasis** with one player. **Analysis** presents the individual charts when word comparison is unavailable. Use **Record** for the mic. The three recording modes remain **Direct**, **Listen & Repeat** and **Speak Along**. The Mac terminology below stays unchanged.
+On iPhone, **Practice** is the activity and **Recording** is the learner’s saved voice. A practice lists its **Recordings** by number, newest first. **Reference** is the example. A practice without a reference or a name is **Free speech**. The app opens with a **Sample** that can be deleted for good.
+
+| Label | Meaning |
+| --- | --- |
+| Record | Starts the microphone. VoiceOver says “Record voice”, with the hint “Starts your microphone.” No caption, modes or countdown. |
+| App audio | Records another app through screen sharing. VoiceOver says “Record app audio”, with the hint “Uses screen sharing. Your microphone stays off.” No caption. |
+| From Files… / From Photos… | Imports in Library’s **More** menu. |
+| Round play button | The same for the reference and every recording. The symbol changes between play and pause, without a word beside it. VoiceOver names the action and the clip, such as “Play reference”. |
+| Create practice | Saves the selected part of a clip and opens the practice. Its cue is “Only the selection is saved.” It is the last step, so ask nothing after it. |
+| No recordings yet | Stands in for the list under **Recordings** until the first one is saved. Says nothing else, because **Record** is right below it. |
+| Recording 2 details | One recording with its reference, transcript and charts. |
+| Compare | **Words**, **Pitch**, **Timing** and **Emphasis** for the reference and that recording. On every recording of a practice with a reference, and in its details. When they can’t be compared, tapping it says why in one sentence that names the clip and never its words. |
+| Compare “Friday” | Plays one word in two clips, the reference or earlier recording first. Always name the word. |
+| Keep for 24 hours / Delete full clip… | Asked only when someone leaves a clip before creating a practice. |
+| Stopped early | A recording that a call or leaving the app ended. |
+
+Say what stays when something is deleted. While words are hidden, use the practice’s number in every title and question. The Mac terminology above stays unchanged.
 
 ## Interface writing
 
 - Write for the task at hand. Give the next action before background detail.
 - Use familiar words and short, complete sentences. Avoid promotional language, forced encouragement, and explanations of internal architecture.
 - Keep one explanation per decision. Do not repeat instructions already clear from nearby labels or controls.
-- Use sentence case for labels and actions. Keep the established **Listen & Repeat** and **Speak Along** mode names.
-- Label recorded text **Transcript**; reserve **Words** for language help. Use **take** consistently for one attempt.
+- Use sentence case for labels and actions. On Mac, keep the established **Listen & Repeat** and **Speak Along** mode names.
+- Label recorded text **Transcript**; reserve **Words** for language help. Use **take** for one attempt on Mac and **recording** on iPhone.
 - Name actions by their result: **Play selection**, **Retry saving**, **Clear chat**. Use an ellipsis when the user must choose something before the action proceeds.
 - Describe optional features precisely. Rephrasing exercises changes their wording, not the measured targets or selected coaching actions.
 - State deletion scope, audio retention, privacy, and AI limitations plainly. Brevity must not hide consequences or imply abilities the app does not have.

@@ -7,31 +7,26 @@ import VoiceCoachSession
 
 enum Route: Hashable {
   case practice
-  case takes
-  case takeDetails(UUID)
+  /// The recording screens carry the recording they are about, so none of them can drift to
+  /// another one.
+  case details(UUID)
   case measurements(UUID)
-  /// Opens at a word of the reference and a metric, or where the person last was.
-  case charts(ChartMetric?, word: Int?)
-  case playback(UUID)
-  case wordComparison(Int?)
-  case transcripts
-  case newPractice
+  case compare(UUID, word: Int?)
+  /// The clip to play, and the recording it can be switched with.
+  case playback(UUID, recording: UUID?)
+  case referenceTranscript
+  /// Only for a line left unfinished in an earlier version.
   case writeLine
   case deviceAudioIntro
   case deviceAudio
+  case noDeviceAudio
   case clip
+  case resumeClip(UUID)
   case settings
   case language
 }
 
-enum ChartMetric: String, CaseIterable, Identifiable {
-  case pitch = "Pitch"
-  case timing = "Timing"
-  case emphasis = "Emphasis"
-  var id: Self { self }
-}
-
-/// What a person can skip on one take.
+/// What a person can skip on one recording.
 enum Skippable: Hashable { case check, suggestion }
 
 /// Where the person is and what is open. The library, the player and the recorder each own their
@@ -41,7 +36,6 @@ enum Skippable: Hashable { case check, suggestion }
 final class AppState {
   let model: AppModel
   let player: SoundPlayer
-  var listeningSource = ListenTo.recording
   let recorder: TakeRecorder
 
   var path: [Route] = [] { didSet { pathChanged(from: oldValue) } }
@@ -49,9 +43,9 @@ final class AppState {
   /// Set while the open practice has no library entry yet.
   private(set) var newPractice: NewPractice?
   private var lineRevision: String?
-  var lastMetric = ChartMetric.pitch
-  /// A word tapped to explore it. Never the word a retry is checked on.
-  var exploredWord: Int?
+  /// The recording whose suggestion was on screen last. Only advice that was seen becomes the aim
+  /// of the next recording.
+  private var advisedID: UUID?
   private var skipped: [SkipKey: Set<Skippable>] = [:]
   /// The last skip of each kind, while it can still be undone.
   private var undo: [Skippable: SkipKey] = [:]
@@ -60,7 +54,7 @@ final class AppState {
   /// `AppModel` isn't `@Observable`, so a view reading it through here would miss its changes.
   private var modelChanges = 0
   @ObservationIgnored private var modelObserver: AnyCancellable?
-  @ObservationIgnored private var lastMatch: (key: MatchKey, value: MimicComparison?)?
+  @ObservationIgnored private var lastMatch: (key: MatchKey, value: MimicComparison)?
   @ObservationIgnored private var lastData: (key: MatchKey, value: ComparisonData?)?
 
   init(model: AppModel, access: MicrophoneAccess = .system) {
@@ -74,7 +68,6 @@ final class AppState {
     _ = modelChanges
     return model.sessions.first { $0.id == practiceID }
   }
-  var take: PracticeSession? { session.flatMap(model.currentTake(in:)) }
   var draft: TakeDraft? { practiceID.flatMap(recorder.draft(for:)) }
 
   // MARK: - Moving around
@@ -108,78 +101,49 @@ final class AppState {
     }
   }
 
-  func openSample() {
-    let start = path
-    Task {
-      // Someone who went elsewhere while it was prepared stays there.
-      if let id = await model.openSample(), path == start { open(id) }
-    }
-  }
-
-  func use(_ take: PracticeSession) {
-    player.stop()
-    if let partial = pendingPartial,
-      session?.completeTakes.contains(where: { $0.id == take.id }) == true
-    {
-      acknowledgedPartial = partial.id
-    }
-    if take.id != model.selectedTakeID { endUndo() }
-    exploredWord = nil
-    listeningSource = .recording
-    model.selectedTakeID = take.id
-    if let index = path.firstIndex(of: .practice) { path.removeSubrange((index + 1)...) }
-  }
-
   private func leavePractice() {
     player.stop()
     // The screen allows no way out while recording. If one appears, the microphone still closes.
     if recorder.isLive { recorder.systemStopped() } else { recorder.cancel() }
-    recorder.message = nil
+    recorder.clearMessages()
     endUndo()
-    exploredWord = nil
-    acknowledgedPartial = nil
-    listeningSource = .recording
+    advisedID = nil
     practiceID = nil
     lineRevision = nil
     newPractice = nil
   }
 
   private func pathChanged(from old: [Route]) {
-    // Compare and Practice share the same full recording. Never carry over a word preview.
-    let comparing = (old.last == .practice && isCompare(path.last))
-      || (path.last == .practice && isCompare(old.last))
-    let staysOnSound = isPlayback(path.last) || (isPlayback(old.last) && path.count < old.count)
-      || (comparing && player.matches(listeningSource.clips(in: pair.compactMap { clip($0.id) }))
-        && (comparisonData != nil || player.current?.clip.id == take?.id && !player.isSequence))
-    if !staysOnSound || path.isEmpty { player.stop() }
+    if !staysOnSound(from: old) { player.stop() }
     if old.contains(.practice), !path.contains(.practice) {
       leavePractice()
       model.close()
     }
     if old.contains(.clip), !path.contains(.clip), model.destination == .mimicStart {
-      model.cancelMimicPreparation()
+      model.leaveClip()
       model.destination = .home
     }
   }
 
-  private func isCompare(_ route: Route?) -> Bool {
-    switch route {
-    case .wordComparison, .charts: true
-    default: false
+  /// A full clip plays on, or stays paused, while the next screen shows it too: Practice shows
+  /// them all, and the screens of a recording show it and the reference. A single word never does.
+  private func staysOnSound(from old: [Route]) -> Bool {
+    guard let current = player.current, current.range == nil, let screen = path.last else {
+      return false
     }
-  }
-
-  private func isPlayback(_ route: Route?) -> Bool {
-    if case .playback = route { return true }
-    return false
+    if screen == .practice { return old.contains(.practice) }
+    if let recording = screen.recording {
+      return current.clip.isReference || current.clip.id == recording
+    }
+    return screen.isPlayback
   }
 
   /// Shared code moves to a new clip or a finished practice by setting its destination.
   func follow(_ destination: AppDestination) {
     switch destination {
     case .mimicStart where path.last != .clip:
-      path.removeAll { $0 == .deviceAudio }
-      path.append(.clip)
+      // In one step. Popping first and then pushing leaves an empty screen.
+      path = [.clip]
     case .practice(let id) where path.last == .clip: open(id)
     case .mimics where path.last == .clip:
       if let first = model.lastUsedMimicID { open(first) }
@@ -187,60 +151,53 @@ final class AppState {
     }
   }
 
-  /// Opens where the suggestion or the last look at the charts was.
-  func openCharts() {
-    let target: TargetFocus?
-    switch insight {
-    case .suggestion(let suggestion): target = suggestion.target
-    case .result: target = take?.savedTarget
-    default: target = nil
-    }
-    let metric = target.map { $0.kind == .pitch ? ChartMetric.pitch : .emphasis }
-    path.append(.charts(metric, word: target?.referenceWordIndex ?? exploredWord))
+  /// The full player of a recording or, from Practice, of the reference on its own.
+  func openPlayback(_ clip: SoundClip) {
+    player.open(clip)
+    path.append(.playback(clip.id, recording: clip.isReference ? nil : clip.id))
   }
 
   func setHidesWords(_ hides: Bool) {
     guard let practiceID else { return }
     player.stop()
     endUndo()
-    exploredWord = nil
+    advisedID = nil
     model.setHidesWords(hides, for: practiceID)
   }
 
-  /// The current take against its reference, word by word.
-  var comparison: MimicComparison? {
-    take.flatMap(comparison(with:))
+  /// Nil when the words don't line up for certain.
+  func comparison(with take: PracticeSession) -> MimicComparison? {
+    match(with: take).flatMap { $0.correspondenceReliable ? $0 : nil }
   }
 
   /// Matching two recordings takes too long to repeat at every step of a playhead or a finger, so
-  /// the last match is kept until the library changes. Nil when the words don't line up for certain.
-  func comparison(with take: PracticeSession) -> MimicComparison? {
+  /// the last match is kept until the library changes.
+  private func match(with take: PracticeSession) -> MimicComparison? {
     guard let reference = session?.mimicReference?.take else { return nil }
     let key = MatchKey(reference: reference.id, take: take.id, changes: modelChanges)
     if let lastMatch, lastMatch.key == key { return lastMatch.value }
     let match = MimicComparison.compare(reference: reference, attempt: take)
-    let value = match.correspondenceReliable ? match : nil
-    lastMatch = (key, value)
-    return value
+    lastMatch = (key, match)
+    return match
   }
 
-  /// The original Playback route survives switching sides, including pushes to Charts or
-  /// Transcripts. Never fall back to Current for an inspected take that vanished.
-  var inspectedTake: PracticeSession? {
-    for case .playback(let id) in path.reversed() {
-      guard id != session?.mimicReference?.take.id else { return take }
-      return session?.completeTakes.first { $0.id == id }
+  /// What keeps this recording from being compared, or nil when it can be.
+  func compareProblem(for id: UUID) -> CompareProblem? {
+    guard let session, let reference = session.mimicReference?.take, let take = recording(id)
+    else { return nil }
+    if session.isPartial(id) { return .stoppedEarly }
+    if session.hidesWords { return .hiddenWords }
+    return match(with: take).flatMap {
+      CompareProblem($0.status, reference: reference, take: take, name: session.name(of: id))
     }
-    return take
   }
 
-  func exploredInComparison(_ index: Int?) {
-    if inspectedTake?.id == take?.id { exploredWord = index }
-  }
-
-  /// The inspected take and its reference, ready to draw.
-  var comparisonData: ComparisonData? {
-    guard let reference = session?.mimicReference?.take, let take = inspectedTake,
+  /// One recording and its reference, ready to draw. Nil while the words are hidden or when they
+  /// don't line up for certain.
+  func comparisonData(for id: UUID) -> ComparisonData? {
+    guard let session, !session.hidesWords, !session.isPartial(id),
+      let reference = session.mimicReference?.take,
+      let take = session.takes.first(where: { $0.id == id }),
       let comparison = comparison(with: take)
     else { return nil }
     let key = MatchKey(reference: reference.id, take: take.id, changes: modelChanges)
@@ -258,38 +215,86 @@ final class AppState {
 
   // MARK: - Recording
 
-  var startMode: PracticeStart { session?.start ?? .direct }
-
-  /// Both guided modes play the reference. Direct works without it.
-  var needsMissingReference: Bool {
-    guard startMode != .direct, let url = session?.mimicReference?.take.audioURL else {
-      return false
-    }
-    return !FileManager.default.isReadableFile(atPath: url.path)
+  /// Record in the Library. The practice appears there once this recording is saved.
+  func recordNew() {
+    guard model.canRecordTake, model.requireWritableLibrary() else { return }
+    start(.freeSpeech)
+    recordTake()
   }
 
   func recordTake() {
     guard let practiceID else { return }
-    var target: TargetFocus?
-    if case .suggestion(let suggestion) = insight { target = suggestion.target }
     recorder.record(
       TakeRequest(
-        sessionID: practiceID, newPractice: session == nil ? newPractice : nil, start: startMode,
-        reference: session?.mimicReference.map { SoundClip(reference: $0) }, target: target,
+        sessionID: practiceID, newPractice: session == nil ? newPractice : nil, target: aim,
         lineRevision: lineRevision))
     if recorder.isBusy {
-      listeningSource = .recording
       endUndo()
-      exploredWord = nil
+      advisedID = nil
     }
   }
 
-  func deviceAudioChanged(isCapturing: Bool) {
-    if isCapturing {
-      UserDefaults.standard.set(true, forKey: DeviceAudioIntro.key)
-      path = [.newPractice, .deviceAudio]
+  private var aim: TargetFocus? {
+    guard let take = session?.takes.first(where: { $0.id == advisedID }),
+      case .suggestion(let suggestion) = insight(for: take)
+    else { return nil }
+    return suggestion.target
+  }
+
+  func discardRecording() {
+    recorder.discard()
+    // Nothing is left of a practice that was only this recording.
+    if session == nil, newPractice == .freeSpeech { path = [] }
+  }
+
+  // MARK: - Other apps' sound
+
+  func recordAppAudio() {
+    guard model.canRecordTake else { return }
+    if UserDefaults.standard.bool(forKey: DeviceAudioIntro.key) {
+      model.captureMimicReferencePressed()
     } else {
-      path.removeAll { $0 == .deviceAudio }
+      path.append(.deviceAudioIntro)
+    }
+  }
+
+  func continueToSharing() {
+    UserDefaults.standard.set(true, forKey: DeviceAudioIntro.key)
+    model.captureMimicReferencePressed()
+  }
+
+  func deviceAudioChanged(isCapturing: Bool) {
+    guard !isCapturing else {
+      path = [.deviceAudio]
+      return
+    }
+    path.removeAll { $0 == .deviceAudio }
+    if model.captureWasSilent {
+      model.clearError()
+      model.captureWasSilent = false
+      path = [.noDeviceAudio]
+    }
+  }
+
+  /// Leaves the screen of a clip whose time ran out while the app was away.
+  func clearExpiredClips() {
+    let wasOpen = model.openClip != nil
+    model.clearExpiredClips()
+    path.removeAll { route in
+      switch route {
+      case .clip: wasOpen && model.openClip == nil
+      case .resumeClip(let id): !model.workingClips.contains { $0.id == id }
+      default: false
+      }
+    }
+  }
+
+  /// Apple's picker closed without sharing.
+  func sharingRequestEnded() {
+    if !model.isCapturingMimicReference,
+      path.last == .deviceAudioIntro || path.last == .noDeviceAudio
+    {
+      path = []
     }
   }
 
@@ -304,78 +309,17 @@ final class AppState {
     withTransaction(still) { path = [.practice] }
   }
 
-  // MARK: - Words
-
-  /// Marks a word to look at. While its recording plays, the sound moves there too.
-  func explore(_ index: Int) {
-    exploredWord = index
-    if let clip = player.current?.clip, player.current?.range == nil {
-      if let start = wordStart(index, in: clip) { player.seek(clip, to: start) }
-    } else if let items = wordItems(index) {
-      let clips = listeningSource.clips(in: pair.compactMap { clip($0.id) })
-      let preview = items.filter { item in clips.contains { $0.id == item.clip.id } }
-      if !preview.isEmpty { player.play(preview, label: "explored") }
-    }
-  }
-
-  private func wordStart(_ index: Int, in clip: SoundClip) -> Double? {
-    guard let reference = session?.mimicReference?.take else { return nil }
-    if clip.id == reference.id {
-      guard let words = reference.transcription?.words, words.indices.contains(index) else {
-        return nil
-      }
-      return words[index].start
-    }
-    guard clip.id == take?.id else { return nil }
-    return comparison?.pairs.first { $0.referenceIndex == index }?.attempt.start
-  }
-
-  /// The word in the reference, then in the current take when it was matched there.
-  func wordItems(_ index: Int) -> [SoundItem]? {
-    guard let session, let reference = session.mimicReference,
-      let words = reference.take.transcription?.words, words.indices.contains(index)
-    else { return nil }
-    let word = words[index]
-    var items = [
-      SoundItem.word(word.start...max(word.start, word.end), in: SoundClip(reference: reference))
-    ]
-    if let take, let pair = comparison?.pairs.first(where: { $0.referenceIndex == index }) {
-      items.append(
-        .word(
-          pair.attempt.start...max(pair.attempt.start, pair.attempt.end),
-          in: SoundClip(take: take, in: session)))
-    }
-    return items
-  }
-
   // MARK: - The insight
 
-  private var acknowledgedPartial: UUID?
-
-  var pendingPartial: PracticeSession? {
-    guard let session, let latest = session.takes.last, session.isPartial(latest.id),
-      latest.id != acknowledgedPartial else { return nil }
-    return latest
-  }
-
-  var insight: PracticeInsight? {
-    // Practice explains a take that stopped early first. Advice that isn't on screen must not
-    // become the aim of the next take.
-    guard let session, let take, pendingPartial == nil
-    else { return nil }
+  func insight(for take: PracticeSession) -> PracticeInsight? {
+    guard let session else { return nil }
     let skips = skipped[skipKey(take)] ?? []
     return InsightPicker.insight(
       for: take, in: session, skipsCheck: skips.contains(.check),
       skipsSuggestion: skips.contains(.suggestion))
   }
 
-  /// Advice that matters more than a tip about headphones.
-  var isCoaching: Bool {
-    switch insight {
-    case .result, .check, .suggestion: true
-    default: false
-    }
-  }
+  func sawSuggestion(for id: UUID) { advisedID = id }
 
   /// What was skipped was about these words. A new transcript can bring new advice.
   private struct SkipKey: Hashable {
@@ -390,15 +334,11 @@ final class AppState {
       referenceText: session?.mimicReference?.take.transcription?.text)
   }
 
-  /// Not after a change of mode that hides the advice anyway.
-  func canUndo(_ skip: Skippable) -> Bool {
-    guard let session, let take, let key = undo[skip] else { return false }
-    return key == skipKey(take)
-      && InsightPicker.style(of: take, in: session) == session.start.style
+  func canUndo(_ skip: Skippable, for take: PracticeSession) -> Bool {
+    undo[skip] == skipKey(take)
   }
 
-  func skip(_ skip: Skippable) {
-    guard let take else { return }
+  func skip(_ skip: Skippable, for take: PracticeSession) {
     player.stop()
     let key = skipKey(take)
     skipped[key, default: []].insert(skip)
@@ -456,19 +396,6 @@ final class AppState {
     return session?.takes.first { $0.id == id }
   }
 
-  /// The two recordings the player card shows, in the order they play.
-  var pair: [PracticeSession] {
-    guard let session else { return [] }
-    if let reference = session.mimicReference?.take {
-      return [reference] + (take.map { [$0] } ?? [])
-    }
-    guard let take else { return [] }
-    let complete = session.completeTakes
-    guard let index = complete.firstIndex(where: { $0.id == take.id }), index > 0
-    else { return [take] }
-    return [complete[index - 1], take]
-  }
-
   // MARK: - Library changes
 
   func archive(_ id: UUID) {
@@ -498,7 +425,23 @@ final class AppState {
       return
     }
     // Still there when it couldn't be deleted.
-    if !session.takes.contains(where: { $0.id == id }) { path.removeAll { $0 == .takeDetails(id) } }
+    if !session.takes.contains(where: { $0.id == id }) { path.removeAll { $0.recording == id } }
+  }
+}
+
+extension Route {
+  /// The recording a screen is about.
+  var recording: UUID? {
+    switch self {
+    case .details(let id), .measurements(let id), .compare(let id, _): id
+    case .playback(_, let id): id
+    default: nil
+    }
+  }
+
+  fileprivate var isPlayback: Bool {
+    if case .playback = self { return true }
+    return false
   }
 }
 

@@ -32,12 +32,13 @@ private struct TrackingPlot: View {
   var body: some View {
     let player = app.player
     let active = player.current?.clip.id == recording.id && player.current?.range == nil
+    let title = data.title(of: app.clip(recording.id)?.name ?? "Recording")
     VStack(alignment: .leading, spacing: 12) {
-      Text(data.title).font(.headline)
+      Text(title).font(.subheadline).foregroundStyle(Studio.secondary)
       TakePlot(recording: recording, data: data, cursor: cursor, onDrag: seek)
         .frame(height: 200)
         .accessibilityElement()
-        .accessibilityLabel(data.title)
+        .accessibilityLabel(title)
         .accessibilityValue(cursor.map(data.reading) ?? data.summary)
         .accessibilityAdjustableAction { direction in
           let step = max(0.1, data.duration / 20)
@@ -114,11 +115,12 @@ struct TakePlotData {
     }
   }
 
-  var title: String {
+  /// "Recording 1 pitch (Hz)"
+  func title(of name: String) -> String {
     switch plot {
-    case .pitch: "Pitch in Hz"
-    case .loudness: "Loudness in dBFS"
-    case .spectrum: "Spectrum in kHz"
+    case .pitch: "\(name) pitch (Hz)"
+    case .loudness: "\(name) loudness (dBFS)"
+    case .spectrum: "\(name) spectrum (kHz)"
     }
   }
 

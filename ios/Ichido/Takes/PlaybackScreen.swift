@@ -5,11 +5,16 @@ import VoiceCoachSession
 /// One recording at full width. Opening and closing it keeps the sound and the place.
 struct PlaybackScreen: View {
   @Environment(AppState.self) private var app
+  /// The recording this belongs to, or nil when only the reference was opened.
+  let recordingID: UUID?
   @State private var id: UUID
   /// Where the clip waits while a single word plays.
   @State private var rest = 0.0
 
-  init(id: UUID) { _id = State(initialValue: id) }
+  init(id: UUID, recordingID: UUID?) {
+    self.recordingID = recordingID
+    _id = State(initialValue: id)
+  }
 
   var body: some View {
     if let clip = app.clip(id) {
@@ -34,31 +39,22 @@ struct PlaybackScreen: View {
           } else {
             Label("Audio is unavailable", systemImage: "speaker.slash")
           }
-          if app.player.isActive(clip), app.player.isSequence {
-            let place = "\(app.player.index + 1) of \(app.player.items.count)"
-            Text(app.player.next.map { "\(place) · Next: \($0.clip.name)" } ?? place)
-              .font(.subheadline).foregroundStyle(Studio.secondary).frame(maxWidth: .infinity)
-          }
         }
         .card()
         if words.isEmpty && clip.isAvailable {
           jumps(clip)
         } else if !words.isEmpty {
-          WordSection(clip: clip, words: words, isHidden: isHidden, rest: $rest) { id = $0 }
+          WordSection(
+            clip: clip, recordingID: recordingID, words: words, isHidden: isHidden, rest: $rest
+          ) { id = $0 }
         }
       }
       .navigationTitle("Playback")
       .onChange(of: app.player.time) {
         if app.player.isActive(clip) { rest = app.player.time }
       }
-      .onChange(of: app.player.current) { old, new in
-        if old?.clip.id == clip.id, let new, new.range == nil, app.player.isPlaying {
-          // The next clip of a pair takes over this page.
-          id = new.clip.id
-          rest = app.player.time(in: new.clip)
-        } else if new == nil, rest >= clip.duration - 0.1 {
-          rest = 0
-        }
+      .onChange(of: app.player.current) { _, new in
+        if new == nil, rest >= clip.duration - 0.1 { rest = 0 }
       }
       .onAppear {
         if app.player.isActive(clip) { rest = app.player.time(in: clip) }
@@ -133,7 +129,8 @@ private struct Transport: View {
       : AnyLayout(HStackLayout(spacing: 48))
     layout {
       TextButton(
-        title: verb, symbol: isPlaying ? "pause.fill" : replay ? "arrow.counterclockwise" : "play.fill"
+        title: verb,
+        symbol: isPlaying ? "pause.fill" : replay ? "arrow.counterclockwise" : "play.fill"
       ) {
         if !app.player.isActive(clip) { app.player.seek(clip, to: rest) }
         app.player.toggle(clip)
@@ -153,6 +150,7 @@ private struct Transport: View {
 private struct WordSection: View {
   @Environment(AppState.self) private var app
   let clip: SoundClip
+  let recordingID: UUID?
   let words: [TranscriptWord]
   let isHidden: Bool
   @Binding var rest: Double
@@ -174,7 +172,7 @@ private struct WordSection: View {
     WordBar(
       title: title, canGoBack: previous != nil, canGoForward: next != nil,
       onStep: { if let word = $0 < 0 ? previous : next { move(to: word.start) } }, items: items,
-      onPlay: { _ in rest = words[index].start })
+      onPlay: { rest = words[index].start })
     if let match, let other = app.clip(match.other) {
       VStack(spacing: 0) {
         LinkRow(
@@ -197,10 +195,10 @@ private struct WordSection: View {
           Text("\(other.name) audio is unavailable.")
             .font(.subheadline).foregroundStyle(Studio.secondary)
         }
-        if !isHidden {
+        if let recordingID, app.comparisonData(for: recordingID) != nil {
           Divider()
           LinkRow(title: "Compare", symbol: "text.word.spacing") {
-            app.path.append(.wordComparison(match.referenceIndex))
+            app.path.append(.compare(recordingID, word: match.referenceIndex))
           }
         }
       }
@@ -222,8 +220,7 @@ private struct WordSection: View {
   /// Nil when the two recordings don't have this word in the same place for certain.
   private func match(_ index: Int) -> Match? {
     guard let reference = app.session?.mimicReference?.take,
-      let take = app.inspectedTake, clip.isReference || take.id == clip.id,
-      app.session?.isPartial(take.id) == false,
+      let take = recordingID.flatMap(app.recording), app.session?.isPartial(take.id) == false,
       let comparison = app.comparison(with: take),
       let pair = comparison.pairs.first(where: {
         (clip.isReference ? $0.referenceIndex : $0.attemptIndex) == index

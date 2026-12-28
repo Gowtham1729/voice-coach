@@ -13,6 +13,9 @@ enum Phone {
   static let cardRadius: CGFloat = 20
   static let brand = Color("BrandFill")
   static let soft = Color("SoftFill")
+  /// Like `soft`, but it still shows on the page itself, where there is no white card behind it.
+  static let dockTint = Color("DockTint")
+  static let dockTintText = Color("DockTintText")
   static let record = Color("RecordFill")
   /// Red for text. In dark mode it is lighter than the fill, so it can be read.
   static let recordText = Color("RecordText")
@@ -77,16 +80,12 @@ extension View {
       .studioCard(cornerRadius: Phone.cardRadius)
   }
 
-  /// One full-width main action pinned to the bottom of a screen.
-  func mainAction() -> some View {
-    buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-      .tint(Phone.brand)
-  }
-
-  /// Pins one button above the home indicator, in line with the cards.
+  /// Pins the main action above the home indicator, in line with the cards.
+  /// Its text stops growing before it could cover the page, which itself has no limit.
   func bottomAction<Action: View>(@ViewBuilder _ action: () -> Action) -> some View {
     safeAreaInset(edge: .bottom) {
       action()
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, Phone.margin)
         .padding(.vertical, 10)
         .frame(maxWidth: 640)
@@ -157,6 +156,27 @@ struct TextButton: View {
   }
 }
 
+/// A full-width action inside a card.
+struct SoftButton: View {
+  let title: String
+  var symbol: String?
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Group {
+        if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
+      }
+      .fontWeight(.semibold)
+      .foregroundStyle(Studio.accent)
+      .frame(maxWidth: .infinity, minHeight: 46)
+      .background(Phone.soft, in: Capsule())
+      .contentShape(Capsule())
+    }
+    .buttonStyle(.plain)
+  }
+}
+
 /// A row that opens another screen: symbol, title, optional detail and a chevron.
 struct LinkRow: View {
   let title: String
@@ -179,27 +199,36 @@ struct LinkRow: View {
   }
 }
 
+/// Left out at the largest text sizes, where the words need its room.
 struct Chevron: View {
+  @Environment(\.dynamicTypeSize) private var size
+
   var body: some View {
-    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-      .foregroundStyle(Studio.secondary).accessibilityHidden(true)
+    if !size.isAccessibilitySize {
+      Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+        .foregroundStyle(Studio.secondary).accessibilityHidden(true)
+    }
   }
 }
 
-/// A blue symbol, a title and an optional line of help.
+/// A blue symbol, a title and an optional line of help. The largest text sizes leave out the
+/// symbol, because the words say the same.
 struct RowLabel: View {
   let title: String
   var detail: String?
   let symbol: String
+  @Environment(\.dynamicTypeSize) private var size
   @ScaledMetric(relativeTo: .title3) private var symbolWidth: CGFloat = 28
 
   var body: some View {
     HStack(spacing: 12) {
-      Image(systemName: symbol)
-        .font(.title3)
-        .foregroundStyle(Studio.accent)
-        .frame(width: symbolWidth)
-        .accessibilityHidden(true)
+      if !size.isAccessibilitySize {
+        Image(systemName: symbol)
+          .font(.title3)
+          .foregroundStyle(Studio.accent)
+          .frame(width: symbolWidth)
+          .accessibilityHidden(true)
+      }
       VStack(alignment: .leading, spacing: 2) {
         Text(title).fontWeight(.medium).foregroundStyle(Studio.ink)
         if let detail {
@@ -209,32 +238,6 @@ struct RowLabel: View {
       .multilineTextAlignment(.leading)
     }
     .padding(.vertical, detail == nil ? 0 : 4)
-  }
-}
-
-/// One idea in a short explanation: a large symbol, a heading and a sentence or two.
-struct ExplainerRow: View {
-  let symbol: String
-  let title: String
-  let text: String
-
-  init(_ symbol: String, _ title: String, _ text: String) {
-    self.symbol = symbol
-    self.title = title
-    self.text = text
-  }
-
-  var body: some View {
-    HStack(alignment: .top, spacing: 16) {
-      Image(systemName: symbol).font(.title).foregroundStyle(Studio.accent)
-        .frame(width: 44).accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(title).font(.headline)
-        Text(text).font(.subheadline).foregroundStyle(Studio.secondary)
-      }
-      .fixedSize(horizontal: false, vertical: true)
-    }
-    .accessibilityElement(children: .combine)
   }
 }
 

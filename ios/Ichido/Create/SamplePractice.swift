@@ -28,14 +28,26 @@ extension AppModel {
     sessions.first { $0.state?.sampleID == SamplePractice.id }
   }
 
-  /// Opens the sample silently and untrimmed. Returns nil, with an error, when it can't be made.
-  func openSample() async -> UUID? {
-    if let existing = samplePractice { return existing.id }
-    guard canRecordTake, requireWritableLibrary(),
+  /// True only on the first launch, before anything was ever saved. The index stays after its last
+  /// practice is deleted, so a deleted sample never comes back.
+  var isNewLibrary: Bool {
+    guard !libraryLoadFailed, sessions.isEmpty else { return false }
+    let files = try? FileManager.default.contentsOfDirectory(atPath: storageLocation.path)
+    // An unreadable folder isn't known to be new.
+    guard let files, !files.contains(where: { $0.hasSuffix(".json") }) else { return false }
+    return ["Sessions", "Drafts", "WorkingClips"].allSatisfy { name in
+      let folder = storageLocation.appendingPathComponent(name)
+      guard files.contains(name) else { return true }
+      return (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true
+    }
+  }
+
+  /// Puts the sample in the library, untrimmed. It never holds up a recording that starts in the
+  /// meantime. When it can't be made nothing is left behind, and the next launch tries again.
+  func addSample() async {
+    guard !libraryLoadFailed, samplePractice == nil,
       let bundled = Bundle.main.url(forResource: "Sample sentence", withExtension: "caf")
-    else { return nil }
-    isAnalyzing = true
-    defer { isAnalyzing = false }
+    else { return }
     let id = UUID()
     do {
       let url = try store.referenceURL(sessionID: id)
@@ -51,25 +63,22 @@ extension AppModel {
       state.start = .direct
       state.sampleID = SamplePractice.id
       let previous = sessions
-      sessions.insert(
+      sessions.append(
         CoachingSession(
           id: id, name: SamplePractice.text, mode: .mimic, prompt: "", keepsRecordings: true,
           mimicReference: MimicReference(
             sourceName: "Sample", take: take, sourceStart: 0,
             sourceEnd: result.metrics.duration),
           mimicStyle: .listenAndRepeat, mimicAttemptStyles: [:],
-          transcriptionLocaleIdentifier: "en-US", state: state), at: 0)
-      guard persist(analysisTakeIDs: [take.id]) else {
+          transcriptionLocaleIdentifier: "en-US", state: state))
+      do {
+        try store.save(sessions, analysisTakeIDs: [take.id])
+      } catch {
         sessions = previous
-        try? store.deleteSessionData(sessionID: id)
-        return nil
+        throw error
       }
-      return id
     } catch {
       try? store.deleteSessionData(sessionID: id)
-      presentError(
-        title: "Couldn’t open the sample", message: "Check the space left on this iPhone.")
-      return nil
     }
   }
 }

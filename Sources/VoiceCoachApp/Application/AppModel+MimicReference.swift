@@ -20,9 +20,17 @@ extension AppModel {
     cancelMimicPreparation()
 
     let id = UUID()
+    captureWasSilent = false
+    guard
+      let staged = try? stageClip(
+        id, source: .systemAudio, name: "\(HostDevice.name) Audio",
+        fileName: "voice-coach-mimic-system-\(id).wav")
+    else {
+      presentCaptureError(
+        title: "Capture failed", message: "Check the space left on this \(HostDevice.name).")
+      return
+    }
     mimicPreparationID = id
-    let staged = FileManager.default.temporaryDirectory
-      .appendingPathComponent("voice-coach-mimic-system-\(id).wav")
     mimicReferenceCaptureURL = staged
     hasMenuBarReference = fromMenuBar
     isRequestingPermission = true
@@ -33,7 +41,7 @@ extension AppModel {
       // unless a newer capture has since taken over the shared service.
       guard let self, self.mimicPreparationID == id else {
         if self?.mimicReferenceCaptureURL == nil { capture.stop() }
-        try? FileManager.default.removeItem(at: staged)
+        self?.removeStagedClip(at: staged)
         return
       }
       self.isRequestingPermission = false
@@ -45,7 +53,7 @@ extension AppModel {
         self.isCapturingMimicReference = true
         self.startMimicReferenceCaptureTimer()
       case .failure(let error):
-        try? FileManager.default.removeItem(at: staged)
+        self.removeStagedClip(at: staged)
         self.mimicReferenceCaptureURL = nil
         self.hasMenuBarReference = false
         self.mimicPreparationID = nil
@@ -76,6 +84,7 @@ extension AppModel {
     }
 
     if !heardAudio {
+      captureWasSilent = true
       failMimicReferenceCapture(
         url: url,
         message: SystemAudioCaptureError.permissionOrSilent.errorDescription
@@ -91,6 +100,7 @@ extension AppModel {
       return
     }
 
+    noteClipIsReady(at: url)
     presentMimicDraft(
       id: id, url: url, sourceName: "\(HostDevice.name) Audio", source: .systemAudio)
     #if os(iOS)
@@ -100,7 +110,7 @@ extension AppModel {
 
   private func failMimicReferenceCapture(url: URL, message: String) {
     hasMenuBarReference = false
-    try? FileManager.default.removeItem(at: url)
+    removeStagedClip(at: url)
     presentCaptureError(title: "Capture failed", message: message)
     clearMimicReferenceCaptureMeters()
     mimicPreparationID = nil
@@ -160,11 +170,11 @@ extension AppModel {
           try AudioImportService.waveform(from: url)
         }.value
         guard mimicPreparationID == id else {
-          try? FileManager.default.removeItem(at: url)
+          abandonStagedClip(at: url)
           return
         }
         guard overview.duration >= PracticeClipSelection.minimumDuration else {
-          try? FileManager.default.removeItem(at: url)
+          removeStagedClip(at: url)
           let fromMenuBar = hasMenuBarReference
           hasMenuBarReference = false
           mimicIsPreparing = false
@@ -180,6 +190,11 @@ extension AppModel {
           }
           return
         }
+        guard overview.peaks.contains(where: { $0 > 1e-4 }) else {
+          removeStagedClip(at: url)
+          throw AnalysisError.silentRecording
+        }
+        noteClipIsReady(at: url)
         var recognized = transcription
         var notice: String?
         if recognized == nil {
@@ -191,10 +206,11 @@ extension AppModel {
         }
         try Task.checkCancellation()
         guard mimicPreparationID == id else {
-          try? FileManager.default.removeItem(at: url)
+          abandonStagedClip(at: url)
           return
         }
         if let notice { transcriptionNotice = notice }
+        noteClipTranscription(recognized, at: url)
         mimicDraft = MimicReferenceDraft(
           id: id,
           url: url,
@@ -205,7 +221,7 @@ extension AppModel {
           transcriptionLocaleIdentifier: recognized?.localeIdentifier ?? locale?.identifier
         )
       } catch {
-        try? FileManager.default.removeItem(at: url)
+        abandonStagedClip(at: url)
         if mimicPreparationID == id {
           let fromMenuBar = hasMenuBarReference
           hasMenuBarReference = false

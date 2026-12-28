@@ -53,6 +53,15 @@ final class AppModel: ObservableObject {
     var pendingTitles: [UUID: Task<Void, Never>] = [:]
   #endif
   @Published var isRequestingPermission = false
+  /// The last capture of other apps' sound heard nothing, so there is no clip to open.
+  @Published var captureWasSilent = false
+  #if os(iOS)
+    /// Full clips without a practice yet, oldest first. The one being clipped is among them.
+    @Published var workingClips: [WorkingClip] = []
+    /// The clip on screen in Choose a phrase. Not `mimicPreparationID`, which is new each time a
+    /// clip is opened, so a cancelled run can't act on the next one.
+    @Published var openClipID: UUID?
+  #endif
   @Published var isPlaying = false
   @Published var playbackTime: TimeInterval = 0
   @Published var elapsed: TimeInterval = 0
@@ -220,6 +229,9 @@ final class AppModel: ObservableObject {
       // Clears staging folders left by a crash mid-batch. Never blocks launch.
       _ = try? store.removeOrphanedSessionDirectories(knownSessionIDs: Set(sessions.map(\.id)))
       lastUsedMimicID = sessions.first(where: { $0.isMimic && !$0.archived })?.id
+      #if os(iOS)
+        recoverClips()
+      #endif
     } catch {
       libraryLoadFailed = true
       presentError(

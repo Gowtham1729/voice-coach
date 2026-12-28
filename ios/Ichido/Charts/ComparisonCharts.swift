@@ -1,19 +1,6 @@
 import SwiftUI
 import VoiceCoachCore
 
-/// How words are named on a chart. While they are hidden, only their place is shown.
-struct WordNames {
-  let areHidden: Bool
-
-  func callAsFunction(_ word: ComparisonData.Word) -> String {
-    areHidden ? "Word \(word.id + 1)" : word.text
-  }
-
-  func quoted(_ word: ComparisonData.Word) -> String {
-    areHidden ? "Word \(word.id + 1)" : "“\(word.text)”"
-  }
-}
-
 // MARK: - Pitch
 
 struct PitchChart: View {
@@ -88,7 +75,6 @@ struct WordBars: View {
   let kind: Kind
   let data: ComparisonData
   let takeName: String
-  let names: WordNames
   let selected: Int?
   var onSelect: ((Int) -> Void)?
 
@@ -124,7 +110,7 @@ struct WordBars: View {
       onSelect?(word.id)
     } label: {
       HStack(spacing: 8) {
-        Text(names(word)).fontWeight(isSelected ? .semibold : .regular)
+        Text(word.text).fontWeight(isSelected ? .semibold : .regular)
           .foregroundStyle(isSelected ? Studio.accent : Studio.ink)
           .lineLimit(1).minimumScaleFactor(0.7)
           .frame(width: nameWidth, alignment: .leading)
@@ -153,7 +139,7 @@ struct WordBars: View {
     .buttonStyle(.plain)
     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     .padding(.horizontal, -8)
-    .accessibilityLabel(names(word))
+    .accessibilityLabel(word.text)
     .accessibilityValue(
       "Reference \(text(values(word).0)), \(takeName) \(text(values(word).1))"
     )
@@ -210,8 +196,8 @@ struct WordBars: View {
 
   private func summary(_ word: ComparisonData.Word) -> String {
     switch kind {
-    case .timing: WordDifference.length(word, name: names.quoted(word))
-    case .emphasis: WordDifference.emphasis(word, name: names.quoted(word))
+    case .timing: WordDifference.length(word, name: "“\(word.text)”")
+    case .emphasis: WordDifference.emphasis(word, name: "“\(word.text)”")
     }
   }
 }

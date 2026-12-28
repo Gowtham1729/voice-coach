@@ -32,25 +32,38 @@ struct PracticeQuestions: ViewModifier {
         Button("Rename") { model.rename(session.id, to: name) }
       }
       .alert(
-        "Delete practice?",
+        deleting.map(deleteTitle) ?? "",
         isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
         presenting: deleting
       ) { session in
-        Button("Delete practice", role: .destructive) { app.deletePractice(session.id) }
         Button("Cancel", role: .cancel) {}
+        Button("Delete", role: .destructive) { app.deletePractice(session.id) }
       } message: {
         Text(message($0))
       }
   }
 
+  private func deleteTitle(_ session: CoachingSession) -> String {
+    switch session.takeCount {
+    case 0: session.isSample ? "Delete the sample?" : "Delete practice?"
+    case 1: "Delete practice and 1 recording?"
+    default: "Delete practice and \(session.takeCount) recordings?"
+    }
+  }
+
   private func message(_ session: CoachingSession) -> String {
     let title = model.safeTitle(of: session, inLibrary: app.practiceID != session.id)
-    let takes = session.takeCount == 1 ? "1 recording" : "\(session.takeCount) recordings"
-    var parts = session.isMimic ? ["its reference"] : []
-    if session.takeCount > 0 { parts.append(takes) }
-    if app.recorder.draft(for: session.id) != nil { parts.append("an unsaved recording") }
-    let list = parts.formatted(.list(type: .and))
-    return "“\(title)” will be deleted with \(list). You can’t undo this."
+    let recordings =
+      switch session.takeCount {
+      case 0: ""
+      case 1: " and its recording"
+      default: " and all \(session.takeCount) recordings"
+      }
+    return [
+      "“\(title)”\(recordings) will be deleted.",
+      app.recorder.draft(for: session.id) == nil ? nil : "So will the recording not saved yet.",
+      session.isSample ? "The sample won’t return." : nil,
+    ].compactMap { $0 }.joined(separator: " ")
   }
 }
 
@@ -66,15 +79,15 @@ private struct DeleteTakeQuestion: ViewModifier {
       take.map { "Delete \(session.name(of: $0.id))?" } ?? "", isPresented: $isPresented,
       presenting: take
     ) { take in
-      Button("Delete recording", role: .destructive) { app.deleteTake(take.id) }
       Button("Cancel", role: .cancel) {}
+      Button("Delete", role: .destructive) { app.deleteTake(take.id) }
     } message: { take in
       Text(
         model.isLastPlainTake(take.id, in: session)
-          ? "Deleting the only recording also deletes this practice. You can’t undo this."
+          ? "Deleting the only recording also deletes this practice."
           : session.isMimic
-            ? "The reference and your other recordings stay. You can’t undo this."
-            : "Your other recordings stay. You can’t undo this.")
+            ? "This removes its audio and analysis. The reference and your other recordings stay."
+            : "This removes its audio and analysis. Your other recordings stay.")
     }
   }
 }

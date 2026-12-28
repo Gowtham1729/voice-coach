@@ -31,23 +31,35 @@
       switch environment["ICHIDO_RIG_MICROPHONE"] {
       case "denied": MicrophoneAccess(status: { .denied }, request: { false })
       case "system": .system
+      case "undetermined": undetermined
       default: MicrophoneAccess(status: { .granted }, request: { true })
       }
     }
 
-    /// Opens a practice, a take and a screen, so every screen can be looked at in every size.
+    /// Asks nobody and says yes, the way a first Allow does.
+    private static var undetermined: MicrophoneAccess {
+      final class Answer { var status = MicrophoneAccess.Status.undetermined }
+      let answer = Answer()
+      return MicrophoneAccess(
+        status: { answer.status },
+        request: {
+          answer.status = .granted
+          return true
+        })
+    }
+
+    /// Opens a practice, a recording and a screen, so every screen can be looked at in every size.
     static func open(_ app: AppState) {
       guard let id = environment["ICHIDO_RIG_PRACTICE"].flatMap(UUID.init(uuidString:)) else {
         if let route = route(environment["ICHIDO_RIG_SCREEN"], take: nil) { app.path = [route] }
         return
       }
       app.open(id)
-      if let number = environment["ICHIDO_RIG_TAKE"].flatMap(Int.init), let session = app.session,
-        let take = session.takes.first(where: { session.number(of: $0.id) == number })
-      {
-        app.use(take)
+      let number = environment["ICHIDO_RIG_TAKE"].flatMap(Int.init)
+      let take = app.session.flatMap { session in
+        session.takes.last { number == nil || session.number(of: $0.id) == number }
       }
-      if let route = route(environment["ICHIDO_RIG_SCREEN"], take: app.take?.id) {
+      if let route = route(environment["ICHIDO_RIG_SCREEN"], take: take?.id) {
         app.path.append(route)
       }
     }
@@ -55,18 +67,14 @@
     private static func route(_ name: String?, take: UUID?) -> Route? {
       let word = environment["ICHIDO_RIG_WORD"].flatMap(Int.init)
       switch name {
-      case "takes": return .takes
-      case "details": return take.map(Route.takeDetails)
+      case "details": return take.map(Route.details)
       case "measurements": return take.map(Route.measurements)
-      case "playback": return take.map(Route.playback)
-      case "pitch": return .charts(.pitch, word: word)
-      case "timing": return .charts(.timing, word: word)
-      case "emphasis": return .charts(.emphasis, word: word)
-      case "words": return .wordComparison(word)
-      case "transcripts": return .transcripts
-      case "new": return .newPractice
+      case "playback": return take.map { .playback($0, recording: $0) }
+      case "compare": return take.map { .compare($0, word: word) }
+      case "transcript": return .referenceTranscript
       case "line": return .writeLine
       case "audio-intro": return .deviceAudioIntro
+      case "no-audio": return .noDeviceAudio
       case "settings": return .settings
       default: return nil
       }
@@ -112,7 +120,7 @@
       self.words = words
     }
 
-    func start(url: URL, alongPlayback: Bool) throws {
+    func start(url: URL) throws {
       let number = count % max(1, available) + 1
       count += 1
       let source = folder.appendingPathComponent("mic-\(number).wav")
@@ -138,10 +146,6 @@
     }
 
     var recordedTime: TimeInterval? { started.map { Date().timeIntervalSince($0) } ?? 0 }
-    var inputName: String { "iPhone microphone" }
-    var usesHeadphones: Bool {
-      ProcessInfo.processInfo.environment["ICHIDO_RIG_HEADPHONES"] == "1"
-    }
 
     func peakLevel() -> Float {
       guard !peaks.isEmpty, let time = recordedTime else { return -80 }
@@ -187,9 +191,13 @@
     init(source: URL) { self.source = source }
 
     var capturedDuration: TimeInterval? {
-      started.map { max(0, Date().timeIntervalSince($0) - 2) }
+      guard FileManager.default.fileExists(atPath: source.path) else { return 0 }
+      return started.map { max(0, Date().timeIntervalSince($0) - 2) }
     }
-    var heardAudio: Bool { (capturedDuration ?? 0) > 0 }
+    /// Like an app that blocks its sound, when the folder has no `app-audio.wav`.
+    var heardAudio: Bool {
+      (capturedDuration ?? 0) > 0 && FileManager.default.fileExists(atPath: source.path)
+    }
 
     func peakLevel() -> Float {
       guard let time = capturedDuration, time > 0 else { return -80 }

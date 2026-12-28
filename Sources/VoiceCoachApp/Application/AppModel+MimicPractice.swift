@@ -21,33 +21,34 @@ extension AppModel {
   }
 
   /// Copies the clip, then looks for phrases in it. Shared by the Mac panel and the iPhone pickers.
-  func prepareMimicReference(from sourceURL: URL) {
+  /// The task ends once `sourceURL` is no longer needed. There is none when nothing was started.
+  @discardableResult
+  func prepareMimicReference(from sourceURL: URL) -> Task<Void, Never>? {
     guard !mimicIsPreparing, !isRecording, !isAnalyzing, !isRequestingPermission,
       requireWritableLibrary()
-    else { return }
+    else { return nil }
     cancelMimicPreparation()
     let id = UUID()
     mimicPreparationID = id
     mimicIsPreparing = true
     clearError()
-    let staged = FileManager.default.temporaryDirectory.appendingPathComponent(
-      "voice-coach-mimic-\(id).wav")
-    Task {
+    let name = PracticeNaming.cleaned(
+      fileName: sourceURL.deletingPathExtension().lastPathComponent)
+    let source = AudioImportService.source(for: sourceURL)
+    let task = Task {
+      var staged: URL?
       do {
-        try await AudioImportService.prepareAudio(from: sourceURL, to: staged)
+        let url = try stageClip(
+          id, source: source, name: name, fileName: "voice-coach-mimic-\(id).wav")
+        staged = url
+        try await AudioImportService.prepareAudio(from: sourceURL, to: url)
         guard mimicPreparationID == id else {
-          try? FileManager.default.removeItem(at: staged)
+          removeStagedClip(at: url)
           return
         }
-        presentMimicDraft(
-          id: id,
-          url: staged,
-          sourceName: PracticeNaming.cleaned(
-            fileName: sourceURL.deletingPathExtension().lastPathComponent),
-          source: AudioImportService.source(for: sourceURL)
-        )
+        presentMimicDraft(id: id, url: url, sourceName: name, source: source)
       } catch {
-        try? FileManager.default.removeItem(at: staged)
+        if let staged { removeStagedClip(at: staged) }
         if mimicPreparationID == id {
           mimicIsPreparing = false
           mimicPreparationID = nil
@@ -58,6 +59,9 @@ extension AppModel {
         }
       }
     }
+    // Leaving stops reading a long video. Looking for phrases takes this place afterwards.
+    mimicPreparationTask = task
+    return task
   }
 
   func cancelMimicPreparation() {
@@ -72,7 +76,7 @@ extension AppModel {
       // Its late completion no longer matches `mimicPreparationID` and tears itself down.
       if !isCapturingMimicReference { isRequestingPermission = false }
       stopMimicReferenceCaptureTimer()
-      try? FileManager.default.removeItem(at: url)
+      removeStagedClip(at: url)
       isCapturingMimicReference = false
       mimicReferenceCaptureURL = nil
       mimicReferenceCaptureStartedAt = nil
@@ -81,9 +85,26 @@ extension AppModel {
     mimicPreparationID = nil
     mimicIsPreparing = false
     stopPlayback()
-    if let url = mimicDraft?.url { try? FileManager.default.removeItem(at: url) }
+    if let url = mimicDraft?.url { removeStagedClip(at: url) }
     mimicDraft = nil
   }
+
+  #if !os(iOS)
+    // The Mac app keeps a clip only while its phrases are chosen. The iPhone app has its own
+    // versions of these in `ios/Ichido/Create/AppModel+Clips.swift`.
+    func stageClip(
+      _ id: UUID, source: TakeSource, name: String, fileName: String
+    ) throws -> URL {
+      FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+    }
+
+    func removeStagedClip(at url: URL) { try? FileManager.default.removeItem(at: url) }
+    func abandonStagedClip(at url: URL) { removeStagedClip(at: url) }
+    func noteClipIsReady(at url: URL) {}
+    func noteClipTranscription(_ transcription: TranscriptionResult?, at url: URL) {}
+    func noteClipIsBeingSaved(as practice: UUID, reference: UUID, at url: URL) throws {}
+    func finishClip() { cancelMimicPreparation() }
+  #endif
 
   func updateMimicStyle(_ style: MimicStyle) {
     guard !isRecording, !isAnalyzing, mimicPhase == .ready,

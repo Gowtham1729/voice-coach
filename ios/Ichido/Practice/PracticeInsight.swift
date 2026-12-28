@@ -22,7 +22,8 @@ struct WordSuggestion: Equatable {
 
   var reason: String {
     switch (target.kind, difference < 0) {
-    case (.pitch, true): "For your voice, it was lower in Recording \(takeNumber) than in the reference."
+    case (.pitch, true):
+      "For your voice, it was lower in Recording \(takeNumber) than in the reference."
     case (.pitch, false):
       "For your voice, it was higher in Recording \(takeNumber) than in the reference."
     // Measured against the rest of each clip, so the volume of the whole take doesn't matter.
@@ -43,7 +44,7 @@ struct RetryResult: Equatable {
   let takeRange: ClosedRange<Double>?
 }
 
-/// The one thing Practice shows about the selected take.
+/// The one thing the details of a recording show about it.
 enum PracticeInsight: Equatable {
   case result(RetryResult)
   case check(MimicHeardDifference)
@@ -72,8 +73,8 @@ enum InsightPicker {
     if let result = result(for: take, in: session, reference: reference) {
       return .result(result)
     }
-    // A cue from speaking alone doesn't fit speaking along, or the other way round.
-    guard style(of: take, in: session) == session.start.style else { return nil }
+    // Recordings from Speak Along, in an earlier version, don't fit advice for speaking alone.
+    guard style(of: take, in: session) == PracticeStart.direct.style else { return nil }
     let comparison = MimicComparison.compare(reference: reference, attempt: take)
     guard comparison.correspondenceReliable else { return nil }
     if !skipsCheck, let check = comparison.heardDifferently.first(where: isReplayable) {
@@ -84,7 +85,7 @@ enum InsightPicker {
       .map { .suggestion($0) }
   }
 
-  static func style(of take: PracticeSession, in session: CoachingSession) -> MimicStyle {
+  private static func style(of take: PracticeSession, in session: CoachingSession) -> MimicStyle {
     session.mimicAttemptStyles?[take.id] ?? session.mimicStyle ?? .listenAndRepeat
   }
 

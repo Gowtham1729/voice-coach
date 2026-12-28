@@ -16,41 +16,36 @@
       id: UUID(), url: URL(fileURLWithPath: "/reference.wav"), name: "Reference", duration: 2,
       isReference: true)
     private let take = SoundClip(
-      id: UUID(), url: URL(fileURLWithPath: "/take.wav"), name: "Take 1", duration: 2.5)
+      id: UUID(), url: URL(fileURLWithPath: "/take.wav"), name: "Recording 1", duration: 2.5)
 
-    @Test("Full play replaces a word preview and survives pausing and scrubbing both voices")
+    @Test("A full clip replaces a word preview and survives pausing and scrubbing")
     func fullPlayback() {
       let player = SoundPlayer(output: output)
-      let both = [reference, take]
-      player.play([.word(0.1...0.3, in: reference)], label: "selected-word")
-      #expect(!player.matches([reference]))
-      player.toggleFull(both)
-      #expect(player.matches(both) && !player.matches([reference]))
-      #expect(player.time == 0 && player.current?.range == nil)
+      player.toggle([.word(0.1...0.3, in: reference)], label: "selected-word")
+      #expect(!player.isPlaying(reference))
+      player.toggle(reference)
+      #expect(player.isPlaying(reference) && player.time == 0 && player.current?.range == nil)
       output.currentTime = 1.1
       player.tick()
-      #expect(player.isPlaying(reference) && player.time == 1.1)
-      player.toggleFull(both)
-      player.seekFull(both, to: 1.4)
+      #expect(player.progressText(reference) == "0:01.1 / 0:02.0")
+      #expect(player.progressText(take) == nil)
+      player.toggle(reference)
+      player.seek(reference, to: 1.4)
       #expect(!player.isPlaying && player.time == 1.4)
-      player.toggleFull(both)
+      player.toggle(reference)
       #expect(output.startTimes.last == 1.4)
-      output.finishPlayback()
-      #expect(player.isPlaying(take) && player.time == 0)
-      player.seekFull(both, to: 1.2)
-      #expect(player.isPlaying(take) && player.time == 1.2)
       output.finishPlayback()
       #expect(player.current == nil && !player.isPlaying)
     }
 
-    @Test("A pair plays each clip once in order, and Stop silences the rest")
+    @Test("The two versions of a word play once in order, and Stop silences the rest")
     func pair() {
       let player = SoundPlayer(output: output)
-      let items = [SoundItem(clip: reference), SoundItem(clip: take)]
+      let items = [SoundItem.word(0.5...0.8, in: reference), .word(0.6...0.9, in: take)]
       player.toggle(items, label: "pair")
       #expect(player.next?.clip == take)
       output.finishPlayback()
-      #expect(player.isPlaying(take))
+      #expect(player.isPlaying && player.current?.clip == take)
       output.finishPlayback()
       #expect(output.played == [reference.url, take.url])
       #expect(player.current == nil)
@@ -62,15 +57,15 @@
       #expect(!player.isPlaying)
     }
 
-    @Test("Seeking inside the active clip keeps the pair. Another row ends it and waits silently")
+    @Test("Seeking inside the active clip keeps playing. Another row stops it and waits silently")
     func seeking() {
       let player = SoundPlayer(output: output)
-      player.toggle([SoundItem(clip: reference), SoundItem(clip: take)], label: "pair")
+      player.toggle(reference)
       player.seek(reference, to: 1)
-      #expect(player.isPlaying && player.isSequence)
+      #expect(player.isPlaying)
 
       player.seek(take, to: 1.5)
-      #expect(!player.isPlaying && !player.isSequence)
+      #expect(!player.isPlaying)
       #expect(player.time(in: take) == 1.5)
       #expect(output.played == [reference.url])
 
@@ -138,17 +133,19 @@
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
       phone.permission = .undetermined
-      phone.recorder.record(try await phone.request())
+      phone.recorder.record(phone.request)
       try await phone.settle()
       #expect(phone.recorder.phase == .ready)
       #expect(phone.audio.recordings.isEmpty)
       #expect(!phone.recorder.microphoneIsDenied)
+      #expect(phone.recorder.wasJustAllowed)
 
-      phone.recorder.record(try await phone.request())
+      phone.recorder.record(phone.request)
       try await phone.until { $0.phase == .recording }
+      #expect(!phone.recorder.wasJustAllowed)
     }
 
-    @Test("Direct records without playing anything")
+    @Test("Record never plays anything first")
     func direct() async throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
@@ -159,48 +156,43 @@
       #expect(phone.leftoverDrafts.isEmpty)
     }
 
-    @Test("Listen & Repeat plays the reference, counts down, then records")
-    func listenAndRepeat() async throws {
-      let phone = try PhoneFixture()
-      defer { phone.cleanUp() }
-      phone.recorder.record(try await phone.request(.listenAndRepeat))
-      #expect(phone.recorder.phase == .listening)
-      phone.audio.finishPlayback()
-      #expect(phone.recorder.phase == .countdown(2))
-      #expect(phone.audio.recordings.isEmpty)
-      try await phone.until { $0.phase == .recording }
-      #expect(phone.audio.played.count == 1)
-    }
-
     @Test("Cancel before the microphone opens can't be undone by a late callback")
     func cancel() async throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
-      phone.recorder.record(try await phone.request(.listenAndRepeat))
-      phone.recorder.cancel()
-      phone.audio.finishPlayback()
-      phone.recorder.record(try await phone.request(.speakAlong))
+      phone.recorder.record(phone.request)
+      #expect(phone.recorder.phase == .starting)
       phone.recorder.cancel()
       try await phone.settle()
       #expect(phone.recorder.phase == .ready)
-      #expect(phone.audio.recordings.isEmpty)
       #expect(phone.leftoverDrafts.isEmpty)
+      #expect(phone.session.takes.isEmpty)
     }
 
-    @Test("Speak Along keeps recording after the reference ends")
-    func speakAlong() async throws {
+    @Test("A recording stops at 90 seconds and is a complete one")
+    func limit() async throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
-      phone.recorder.record(try await phone.request(.speakAlong))
+      phone.recorder.record(phone.request)
       try await phone.until { $0.phase == .recording }
-      #expect(phone.audio.played.count == 1)
-      phone.audio.finishPlayback()
-      try await phone.settle()
-      #expect(phone.recorder.phase == .recording)
       phone.recorder.tick(elapsed: 90)
       try await phone.until { $0.phase == .ready }
       let take = try #require(phone.session.takes.first)
-      #expect(phone.session.mimicAttemptStyles?[take.id] == .speakAlong)
+      #expect(!phone.session.isPartial(take.id))
+    }
+
+    @Test("Stop always closes the microphone, and a recording too short to save says so")
+    func tooShort() async throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.recorder.record(phone.request)
+      try await phone.until { $0.phase == .recording }
+      phone.recorder.tick(elapsed: 0.2)
+      phone.recorder.stop()
+      try await phone.until { $0.phase == .ready }
+      #expect(!phone.model.isRecording)
+      #expect(phone.recorder.message?.hasPrefix("That was too short to save.") == true)
+      #expect(phone.session.takes.isEmpty && phone.leftoverDrafts.isEmpty)
     }
 
     @Test("An interruption keeps a partial take and leaves the selected take alone")
@@ -209,7 +201,7 @@
       defer { phone.cleanUp() }
       try await phone.recordTake()
       let first = phone.model.selectedTakeID
-      phone.recorder.record(try await phone.request())
+      phone.recorder.record(phone.request)
       try await phone.until { $0.phase == .recording }
       phone.recorder.tick(elapsed: 1)
       phone.audio.onSystemStop?()
@@ -219,7 +211,6 @@
       #expect(session.takes.count == 2)
       #expect(session.isPartial(try #require(session.takes.last).id))
       #expect(phone.model.selectedTakeID == first)
-      #expect(phone.model.currentTake(in: session)?.id == first)
     }
 
     @Test("A failed save survives a relaunch and saves one take, however often it is retried")
@@ -306,7 +297,7 @@
     func crash() async throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
-      phone.recorder.record(try await phone.request())
+      phone.recorder.record(phone.request)
       try await phone.until { $0.phase == .recording }
       // The app is gone before the file is closed, so the file still says it is empty.
       let audio = try #require(phone.audio.recordings.first)
@@ -326,7 +317,7 @@
     func recorderStops() async throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
-      phone.recorder.record(try await phone.request())
+      phone.recorder.record(phone.request)
       try await phone.until { $0.phase == .recording }
       phone.recorder.tick(elapsed: 40)
       phone.recorder.tick(elapsed: 0)
@@ -407,15 +398,12 @@
       #expect(!files.contains { $0.contains(draft.id.uuidString) })
     }
 
-    @Test("Direct works without the reference file. Listen & Repeat says why it can't")
+    @Test("Recording works when the reference file is missing")
     func missingReference() async throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
       let url = try #require(phone.session.mimicReference?.take.audioURL)
       try FileManager.default.removeItem(at: url)
-      phone.recorder.record(try await phone.request(.listenAndRepeat))
-      #expect(phone.recorder.phase == .ready)
-      #expect(phone.recorder.message != nil)
       try await phone.recordTake()
       #expect(phone.session.takes.count == 1)
     }
@@ -457,156 +445,293 @@
   @Suite("iPhone screens")
   @MainActor
   struct PhoneScreenTests {
+    @Test(
+      "Two dock buttons share the width, give the first more, or stack before any words are cut")
+    func dockWidths() {
+      #expect(DockPair.widths(120, 100, in: 312) == [150, 150])
+      #expect(DockPair.widths(180, 100, in: 312) == [180, 120])
+      #expect(DockPair.widths(100, 180, in: 312) == [120, 180])
+      #expect(DockPair.widths(180, 120, in: 312) == [180, 120])
+      #expect(DockPair.widths(181, 120, in: 312) == nil)
+    }
+
     @Test("A view that reads the practice through AppState hears about every model change")
     func modelChanges() throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
-      phone.addTakes(fridayDB: [0])
+      phone.addTakes(fridayDB: [-7])
+      let take = phone.session.takes[0]
       let app = AppState(model: phone.model)
-      app.open(phone.session.id)
+      app.open(phone.sessionID)
       let changed = Flag()
       withObservationTracking {
-        _ = app.insight
+        _ = app.insight(for: take)
       } onChange: {
         changed.isSet = true
       }
-      phone.model.setStart(.speakAlong, for: phone.session.id)
+      phone.model.setHidesWords(true, for: phone.sessionID)
       #expect(changed.isSet)
-      #expect(app.session?.start == .speakAlong)
+      #expect(app.session?.hidesWords == true)
     }
 
-    @Test("Voice choices select the expected clip and fall back when audio is missing")
-    func listeningSource() throws {
-      let phone = try PhoneFixture()
-      defer { phone.cleanUp() }
-      phone.addTakes(fridayDB: [-7])
-      let app = AppState(model: phone.model)
-      app.open(phone.session.id)
-      let pair = app.pair.compactMap { app.clip($0.id) }
-      let reference = try #require(pair.first)
-      let recording = try #require(pair.last)
-      #expect(ListenTo.original.clips(in: pair) == [reference])
-      #expect(ListenTo.recording.clips(in: pair) == [recording])
-      #expect(ListenTo.both.clips(in: pair) == [reference, recording])
-      app.explore(0)
-      #expect(app.player.current?.clip == recording && app.player.next == nil)
-      app.listeningSource = .original
-      app.explore(1)
-      #expect(app.player.current?.clip == reference && app.player.next == nil)
-      app.player.stop()
-      try FileManager.default.removeItem(at: recording.url)
-      #expect(ListenTo.both.clips(in: pair) == [reference])
-      #expect(ListenTo.recording.clips(in: pair) == [reference])
-      #expect(ListenTo.recording.clips(in: [recording]).isEmpty)
-    }
-
-    @Test("Compare follows each voice without interrupting the sentence or leaking previews")
-    func followWords() throws {
-      let phone = try PhoneFixture()
-      defer { phone.cleanUp() }
-      phone.addTakes(fridayDB: [-7])
-      let app = AppState(model: phone.model)
-      app.open(phone.session.id)
-      let data = try #require(app.comparisonData)
-      let pair = app.pair.compactMap { app.clip($0.id) }
-      let queue = ListenTo.both.clips(in: pair)
-      #expect(queue.count == 2 && data.words.count == 6)
-      app.listeningSource = .both
-      app.player.toggleFull(queue)
-      app.path.append(.wordComparison(5))
-      for reference in [true, false] {
-        #expect(app.player.current?.clip.isReference == reference)
-        for word in data.words {
-          let range = reference ? word.reference : word.take
-          let time = (range.lowerBound + range.upperBound) / 2
-          app.player.seekFull(queue, to: time)
-          #expect(app.player.isPlaying)
-          #expect(data.word(at: app.player.time, reference: reference)?.id == word.id)
-          let other = data.time(time, fromReference: reference)
-          #expect(data.word(at: other, reference: !reference)?.id == word.id)
-        }
-        if reference { phone.audio.finishPlayback() }
-      }
-      app.path.removeLast()
-      #expect(app.player.isPlaying && app.player.matches(queue))
-      app.explore(2)
-      #expect(app.player.isPlaying && app.player.current?.range == nil)
-      #expect(app.player.time == data.words[2].take.lowerBound)
-      app.player.stop()
-      app.explore(1)
-      #expect(app.player.current?.range != nil)
-      app.path.append(.wordComparison(1))
-      #expect(!app.player.isPlaying)
-    }
-
-    @Test("Leaving a practice closes it, and Playback and back keeps the sound")
-    func navigation() throws {
-      let phone = try PhoneFixture()
-      defer { phone.cleanUp() }
-      phone.addTakes(fridayDB: [0])
-      let app = AppState(model: phone.model)
-      app.open(phone.session.id)
-      let clip = try #require(app.take.map { SoundClip(take: $0, in: phone.session) })
-      app.player.toggle(clip)
-      app.path.append(.playback(clip.id))
-      app.path.removeLast()
-      #expect(app.player.isPlaying)
-      app.path.append(.takes)
-      #expect(!app.player.isPlaying)
-      app.path = []
-      #expect(app.practiceID == nil && phone.model.selectedTakeID == nil)
-    }
-
-    @Test("Inspected playback and every child screen keep the same pair without changing Practice")
-    func inspectedPair() throws {
+    @Test("Compare, its words and the player stay with the recording they were opened for")
+    func olderRecording() throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
       phone.addTakes(fridayDB: [0, -7, 0, 0, -2])
       let app = AppState(model: phone.model)
       app.open(phone.sessionID)
       let second = phone.session.takes[1]
-      let fifth = phone.session.takes[4]
-      let reference = try #require(phone.session.mimicReference)
-      app.path += [.takes, .takeDetails(second.id), .playback(second.id)]
-      app.player.switchTo(SoundClip(reference: reference), at: 1.3)
-      for route in [Route.wordComparison(5), .charts(.emphasis, word: 5), .transcripts] {
-        app.path.append(route)
-        #expect(app.inspectedTake?.id == second.id)
-        #expect(app.comparisonData?.words.last?.takeEmphasis == -7)
-        #expect(app.take?.id == fifth.id)
-        app.exploredInComparison(5)
-        #expect(app.exploredWord == nil)
-        app.path.removeLast()
+      let clip = SoundClip(take: second, in: phone.session)
+      app.path.append(.details(second.id))
+      app.player.toggle(clip)
+      app.path.append(.compare(second.id, word: 5))
+      #expect(app.player.isPlaying(clip))
+      let data = try #require(app.comparisonData(for: second.id))
+      #expect(data.words.last?.takeEmphasis == -7)
+      for word in data.words {
+        let time = (word.reference.lowerBound + word.reference.upperBound) / 2
+        let other = data.time(time, fromReference: true)
+        #expect(data.word(at: other, reference: false)?.id == word.id)
       }
-      app.path = [.practice, .playback(reference.take.id)]
-      #expect(app.inspectedTake?.id == fifth.id)
-      app.path = [.practice, .playback(UUID())]
-      #expect(app.inspectedTake == nil)
+      app.path.removeLast()
+      #expect(app.path == [.practice, .details(second.id)] && app.player.isPlaying(clip))
+      app.path.append(.playback(second.id, recording: second.id))
+      #expect(app.player.isPlaying(clip))
+      app.path.removeLast()
+
+      // A single word is a preview, so it never follows to another screen.
+      app.player.toggle([.word(0.5...0.8, in: clip)], label: "word")
+      app.path.append(.compare(second.id, word: nil))
+      #expect(!app.player.isPlaying)
     }
 
-    @Test("Advice hidden by a take that stopped early isn't the aim of the next take")
-    func hiddenAdvice() throws {
+    @Test("A clip started in Practice goes on in its own details and back, playing or paused")
+    func soundFollowsItsRow() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [0, 0, 0])
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      let clips = phone.session.takes.map { SoundClip(take: $0, in: phone.session) }
+      let reference = SoundClip(reference: try #require(phone.session.mimicReference))
+
+      app.player.toggle(clips[1])
+      app.path.append(.details(clips[1].id))
+      #expect(app.player.isPlaying(clips[1]))
+      app.path.append(.measurements(clips[1].id))
+      app.path = [.practice]
+      #expect(app.player.isPlaying(clips[1]))
+
+      app.player.seek(clips[1], to: 0.7)
+      app.player.pause()
+      app.path.append(.details(clips[1].id))
+      #expect(!app.player.isPlaying && app.player.time(in: clips[1]) == 0.7)
+      app.path.removeLast()
+      #expect(!app.player.isPlaying && app.player.time(in: clips[1]) == 0.7)
+
+      // Another recording's details don't show it.
+      app.player.toggle(clips[1])
+      app.path.append(.details(clips[2].id))
+      #expect(!app.player.isPlaying && app.player.current == nil)
+
+      // The reference is shown beside every recording.
+      app.player.toggle(reference)
+      app.path.removeLast()
+      app.path.append(.details(clips[0].id))
+      #expect(app.player.isPlaying(reference))
+      app.path.append(.compare(clips[0].id, word: nil))
+      #expect(app.player.isPlaying(reference))
+
+      app.player.toggle([.word(0.5...0.8, in: reference)], label: "word")
+      app.path = [.practice]
+      #expect(app.player.current == nil)
+      app.player.toggle(clips[0])
+      app.path = []
+      #expect(app.player.current == nil)
+    }
+
+    @Test("Another recording's details stop the sound, and leaving the practice closes it")
+    func navigation() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [0, 0])
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      let takes = phone.session.takes
+      app.path.append(.details(takes[0].id))
+      app.player.toggle(SoundClip(take: takes[0], in: phone.session))
+      app.path = [.practice, .details(takes[1].id)]
+      #expect(!app.player.isPlaying)
+      app.path = []
+      #expect(app.practiceID == nil && phone.model.selectedTakeID == nil)
+    }
+
+    @Test("Words can't be compared while they are hidden or after an early stop")
+    func noComparison() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [-7, 0])
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      let takes = phone.session.takes
+      phone.model.update(phone.sessionID) {
+        $0.state = $0.state ?? PracticeState()
+        $0.state?.partialTakeIDs = [takes[1].id]
+      }
+      #expect(app.comparisonData(for: takes[0].id) != nil)
+      #expect(app.comparisonData(for: takes[1].id) == nil)
+      app.setHidesWords(true)
+      #expect(app.comparisonData(for: takes[0].id) == nil)
+      app.setHidesWords(false)
+      #expect(app.comparisonData(for: takes[0].id) != nil)
+    }
+
+    @Test("Compare says why a recording can't be compared, for that recording only")
+    func compareProblems() throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
       phone.addTakes(fridayDB: [-7])
+      phone.addTakes(fridayDB: [0], snrDB: 3)
+      phone.addTakes(fridayDB: [0, 0, 0])
+      phone.retranscribe(takeAt: 2, text: nil)
+      phone.model.update(phone.sessionID) {
+        $0.state = $0.state ?? PracticeState()
+        $0.state?.partialTakeIDs = [$0.takes[3].id]
+      }
       let app = AppState(model: phone.model)
       app.open(phone.sessionID)
-      #expect(app.insight != nil)
-      phone.addTakes(fridayDB: [0])
-      let last = try #require(phone.session.takes.last)
-      phone.model.update(phone.sessionID) { $0.state?.partialTakeIDs = [last.id] }
-      #expect(app.take?.id != last.id)
-      #expect(app.insight == nil)
-      let current = try #require(app.take)
-      app.use(current)
-      #expect(app.pendingPartial == nil)
-      #expect(app.insight != nil)
-      #expect(phone.session.isPartial(last.id))
-      phone.addTakes(fridayDB: [0])
-      let another = try #require(phone.session.takes.last)
-      phone.model.update(phone.sessionID) { $0.state?.partialTakeIDs.insert(another.id) }
-      #expect(app.pendingPartial?.id == another.id)
-      #expect(app.insight == nil)
+      let takes = phone.session.takes
+      func problems() -> [CompareProblem?] { takes.map { app.compareProblem(for: $0.id) } }
+      #expect(
+        problems() == [
+          nil, .noisy("Recording 2"), .noTimedWords("Recording 3"), .stoppedEarly, nil,
+        ])
+      // The button and the screen it opens always agree.
+      for take in takes {
+        #expect(
+          (app.compareProblem(for: take.id) == nil) == (app.comparisonData(for: take.id) != nil))
+      }
+      app.setHidesWords(true)
+      #expect(
+        problems() == [.hiddenWords, .hiddenWords, .hiddenWords, .stoppedEarly, .hiddenWords])
+      #expect(app.compareProblem(for: UUID()) == nil)
+    }
+
+    @Test("A comparison problem names the clip at fault and never repeats its words")
+    func compareProblemClip() {
+      let url = URL(fileURLWithPath: "/dev/null")
+      let clear = PhoneFixture.take(url: url, fridayDB: 0)
+      let noisy = PhoneFixture.take(url: url, fridayDB: 0, snrDB: 3)
+      func problem(
+        _ status: MimicAlignmentStatus, reference: PracticeSession, take: PracticeSession
+      ) -> CompareProblem? {
+        CompareProblem(status, reference: reference, take: take, name: "Recording 1")
+      }
+      #expect(problem(.ok, reference: clear, take: clear) == nil)
+      #expect(problem(.poorSnr, reference: noisy, take: clear) == .noisy("the reference"))
+      #expect(problem(.poorSnr, reference: clear, take: noisy) == .noisy("Recording 1"))
+      #expect(problem(.clipping, reference: clear, take: clear) == .distorted("Recording 1"))
+      #expect(problem(.lowCoverage, reference: clear, take: clear) == .fewMatches("Recording 1"))
+      for status in [MimicAlignmentStatus.lowCoverage, .clipping, .poorSnr, .tooManyWords] {
+        #expect(problem(status, reference: clear, take: clear)?.message.contains("Friday") == false)
+      }
+    }
+
+    @Test("Only advice that was on screen becomes the aim of the next recording")
+    func aim() async throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [-7])
+      let first = phone.session.takes[0]
+      let app = AppState(model: phone.model, access: phone.access)
+      app.open(phone.sessionID)
+      app.recordTake()
+      try await phone.finishRecording(app.recorder)
+      #expect(phone.session.takes.last?.savedTarget == nil)
+      app.sawSuggestion(for: first.id)
+      app.recordTake()
+      try await phone.finishRecording(app.recorder)
+      #expect(phone.session.takes.last?.savedTarget?.previousTakeID == first.id)
+      app.recordTake()
+      try await phone.finishRecording(app.recorder)
+      #expect(phone.session.takes.last?.savedTarget == nil)
+    }
+
+    @Test("Record in Library makes one practice. Discarding it leaves nothing and returns there")
+    func recordNew() async throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      let app = AppState(model: phone.model, access: phone.access)
+      app.recordNew()
+      #expect(app.path == [.practice])
+      try await phone.until(app.recorder) { $0.phase == .recording }
+      app.discardRecording()
+      #expect(app.path.isEmpty && phone.model.sessions.count == 1)
+      #expect(phone.leftoverDrafts.isEmpty)
+
+      app.recordNew()
+      try await phone.finishRecording(app.recorder)
+      app.takeSaved()
+      let practice = try #require(app.session)
+      #expect(practice.hasDefaultName && practice.takeCount == 1)
+      #expect(app.path == [.practice])
+      app.recordTake()
+      try await phone.until(app.recorder) { $0.phase == .recording }
+      app.discardRecording()
+      #expect(app.path == [.practice] && app.session?.takeCount == 1)
+    }
+
+    @Test("The first Allow leaves the microphone off until Record is tapped again")
+    func recordAfterAllow() async throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.permission = .undetermined
+      let app = AppState(model: phone.model, access: phone.access)
+      app.recordNew()
+      try await phone.settle()
+      app.recorder.refreshAccess()
+      app.clearExpiredClips()
+      #expect(app.recorder.phase == .ready && app.recorder.wasJustAllowed)
+      #expect(phone.audio.recordings.isEmpty)
+      app.recordTake()
+      try await phone.until(app.recorder) { $0.phase == .recording }
+    }
+
+    @Test("Deleting a recording leaves its screens and keeps the reference and the others")
+    func deleteOne() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [0, 0, 0])
+      let second = phone.session.takes[1]
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      app.path += [.details(second.id), .measurements(second.id)]
+      app.deleteTake(second.id)
+      #expect(app.path == [.practice])
+      #expect(phone.session.takes.map { phone.session.number(of: $0.id) } == [1, 3])
+      let reference = try #require(phone.session.mimicReference?.take.audioURL)
+      #expect(FileManager.default.fileExists(atPath: reference.path))
+      #expect(!FileManager.default.fileExists(atPath: second.audioURL.path))
+      app.deletePractice(phone.sessionID)
+      #expect(app.path.isEmpty && phone.model.sessions.isEmpty)
+      #expect(!FileManager.default.fileExists(atPath: reference.path))
+    }
+
+    @Test("Only the rest of a double tap that began on the last screen is ignored")
+    func doubleTap() {
+      // Shown at 10.1, between the two taps of a double tap.
+      TapSequence.began(count: 1, at: 10)
+      TapSequence.began(count: 2, at: 10.2)
+      #expect(TapSequence.repeats(from: 10.1, now: 10.25))
+      // The same button was already there for the first tap.
+      #expect(!TapSequence.repeats(from: 9, now: 10.25))
+      // A first tap counts, however soon it comes.
+      TapSequence.began(count: 1, at: 11)
+      #expect(!TapSequence.repeats(from: 10.9, now: 11.05))
+      // VoiceOver acts without a touch, long after the last one.
+      TapSequence.began(count: 2, at: 11.2)
+      #expect(!TapSequence.repeats(from: 11.1, now: 15))
     }
 
     @Test(
@@ -795,15 +920,15 @@
       #expect(suggestion.title == "Say “Friday” a little more softly.")
     }
 
-    @Test("Hidden words, a different style and a partial take stay without word feedback")
+    @Test("Hidden words, a Speak Along recording and a partial one stay without word feedback")
     func suppressed() throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
       phone.addTakes(fridayDB: [-7])
       let take = phone.session.takes[0]
-      phone.model.setStart(.speakAlong, for: phone.sessionID)
+      phone.model.update(phone.sessionID) { $0.mimicAttemptStyles = [take.id: .speakAlong] }
       #expect(InsightPicker.insight(for: take, in: phone.session) == nil)
-      phone.model.setStart(.listenAndRepeat, for: phone.sessionID)
+      phone.model.update(phone.sessionID) { $0.mimicAttemptStyles = [:] }
       #expect(InsightPicker.insight(for: take, in: phone.session) != nil)
       phone.model.update(phone.sessionID) { $0.state?.partialTakeIDs = [take.id] }
       #expect(InsightPicker.insight(for: take, in: phone.session) == nil)
@@ -837,12 +962,14 @@
       phone.addTakes(fridayDB: [-7])
       let app = AppState(model: phone.model)
       app.open(phone.sessionID)
-      app.skip(.suggestion)
-      #expect(app.insight == nil)
-      #expect(app.canUndo(.suggestion))
+      let take = phone.session.takes[0]
+      app.skip(.suggestion, for: take)
+      #expect(app.insight(for: take) == nil)
+      #expect(app.canUndo(.suggestion, for: take))
       phone.retranscribe(takeAt: 0, text: "The review can move to Friday")
-      #expect(!app.canUndo(.suggestion))
-      #expect(app.insight != nil)
+      let changed = phone.session.takes[0]
+      #expect(!app.canUndo(.suggestion, for: changed))
+      #expect(app.insight(for: changed) != nil)
     }
 
     @Test("Two practices with hidden words never share a name")
@@ -890,7 +1017,8 @@
       let name = try #require(Locale.current.localizedString(forLanguageCode: code.identifier))
       #expect(model.spokenLanguageName("") == "iPhone language (\(name))")
       #expect(
-        model.spokenLanguageName("fr_FR") == TranscriptionLanguagePreference.displayName(for: "fr_FR"))
+        model.spokenLanguageName("fr_FR")
+          == TranscriptionLanguagePreference.displayName(for: "fr_FR"))
       model.transcriptionLocaleIdentifier = ""
       model.isCheckingSpeechLanguages = true
       #expect(model.spokenLanguageName("") == "iPhone language (\(name))")
@@ -927,24 +1055,6 @@
       phone.store.fails = true
       phone.model.removeTake(takes[0].id, from: phone.sessionID)
       #expect(phone.session.takes.map(\.id) == [takes[0].id])
-    }
-
-    @Test("The sample opens untrimmed, with words, and only once")
-    func sample() async throws {
-      let phone = try PhoneFixture()
-      defer { phone.cleanUp() }
-      let credits = try #require(Bundle.main.url(forResource: "SampleCredits", withExtension: "txt"))
-      #expect(try String(contentsOf: credits, encoding: .utf8).contains("Carnegie Mellon"))
-      let id = try #require(await phone.model.openSample())
-      let session = try #require(phone.model.sessions.first { $0.id == id })
-      #expect(session.start == .direct)
-      #expect(session.takes.isEmpty)
-      let reference = try #require(session.mimicReference?.take)
-      #expect(abs(reference.result.metrics.duration - 1.985) < 0.02)
-      #expect(reference.transcription?.words.count == 6)
-      phone.model.archiveSession(id)
-      #expect(await phone.model.openSample() == id)
-      #expect(phone.model.sessions.count == 2)
     }
   }
 
@@ -1009,12 +1119,13 @@
         let task = try await save(phone, id, suggestion)
         let practice = try #require(phone.model.selectedSession)
         let take = try #require(practice.takes.first)
-        #expect(practice.name == RecordingTitle.make(date: take.createdAt))
+        #expect(practice.name == AppModel.freeSpeechName(date: take.createdAt))
         let analysis = phone.store.analysisURL(sessionID: id, takeID: take.id)
         let before = try Data(contentsOf: analysis)
         suggestion.finish("Friday Review")
         await task.value
         let saved = try #require(phone.store.load().first { $0.id == id })
+        #expect(practice.hasDefaultName && !saved.hasDefaultName)
         #expect(saved.name == "Friday Review")
         #expect(saved.name(of: take.id) == "Recording 1")
         #expect(saved.state?.isNamedByHand == false)
@@ -1029,10 +1140,12 @@
       }
     }
 
-    @Test("Failure, cancellation, privacy and manual edits keep the date", arguments: [
-      "failure", "cancel", "opt out", "off then on", "hide", "hide in Library", "rename",
-      "rename away and back", "delete source", "write failure",
-    ])
+    @Test(
+      "Failure, cancellation, privacy and manual edits keep the date",
+      arguments: [
+        "failure", "cancel", "opt out", "off then on", "hide", "hide in Library", "rename",
+        "rename away and back", "delete source", "write failure",
+      ])
     func lateReply(_ change: String) async throws {
       try await withTitles { phone, id, suggestion in
         let task = try await save(phone, id, suggestion)
@@ -1119,7 +1232,7 @@
     }
 
     init(
-      root: URL? = nil,
+      root: URL? = nil, capture: any SystemAudioCapturing = NoSystemAudioCapture(),
       suggestTitle: @escaping @Sendable (String) async -> String? = { _ in nil }
     ) throws {
       self.root =
@@ -1127,7 +1240,7 @@
       store = FailingStore(try SessionStore(rootURL: self.root))
       model = AppModel(
         dependencies: AppDependencies(
-          recorder: audio, systemAudioCapture: NoSystemAudioCapture(), sessionStore: store,
+          recorder: audio, systemAudioCapture: capture, sessionStore: store,
           sessionChatResponder: LocalSessionChatResponder(),
           suggestTitle: suggestTitle,
           transcribe: { _, _, _ in
@@ -1149,8 +1262,7 @@
         try store.save(model.sessions, analysisTakeIDs: nil)
       }
       model.open(Self.sessionID)
-      recorder = TakeRecorder(
-        model: model, player: player, access: access, second: .milliseconds(20))
+      recorder = TakeRecorder(model: model, player: player, access: access)
     }
 
     var access: MicrophoneAccess {
@@ -1164,17 +1276,10 @@
 
     func cleanUp() { try? FileManager.default.removeItem(at: root) }
 
-    func request(_ start: PracticeStart = .direct) async throws -> TakeRequest {
-      let reference = try #require(session.mimicReference?.take)
-      return TakeRequest(
-        sessionID: sessionID, start: start,
-        reference: SoundClip(
-          id: reference.id, url: reference.audioURL, name: "Reference", duration: 2,
-          isReference: true))
-    }
+    var request: TakeRequest { TakeRequest(sessionID: sessionID) }
 
     func recordTake() async throws {
-      recorder.record(try await request())
+      recorder.record(request)
       try await finishRecording()
     }
 
@@ -1285,7 +1390,7 @@
     private(set) var played: [URL] = []
     private(set) var startTimes: [TimeInterval] = []
 
-    func start(url: URL, alongPlayback: Bool) throws {
+    func start(url: URL) throws {
       try Self.writeTone(to: url, amplitude: amplitude)
       recordings.append(url)
       recordedTime = 0.01
@@ -1305,9 +1410,9 @@
     func finishPlayback() { onPlaybackFinished?() }
 
     /// What a crash leaves: the sound is there, but the file was never closed.
-    static func writeUnclosedTone(to url: URL) throws {
+    static func writeUnclosedTone(to url: URL, seconds: Int = 1) throws {
       let open = url.appendingPathExtension("open.wav")
-      try writeTone(to: open) {
+      try writeTone(to: open, seconds: seconds) {
         try FileManager.default.removeItem(at: url)
         try FileManager.default.copyItem(at: open, to: url)
       }
@@ -1315,13 +1420,15 @@
     }
 
     static func writeTone(
-      to url: URL, amplitude: Float = 0.3, beforeClosing: () throws -> Void = {}
+      to url: URL, amplitude: Float = 0.3, seconds: Int = 1,
+      beforeClosing: () throws -> Void = {}
     ) throws {
       let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
       let file = try AVAudioFile(forWriting: url, settings: format.settings)
-      let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000)!
-      buffer.frameLength = 16_000
-      for index in 0..<16_000 {
+      let frames = 16_000 * seconds
+      let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
+      buffer.frameLength = AVAudioFrameCount(frames)
+      for index in 0..<frames {
         buffer.floatChannelData![0][index] =
           amplitude * Float(sin(2 * .pi * 160 * Double(index) / 16_000))
       }
@@ -1334,6 +1441,8 @@
   final class FailingStore: SessionStoring {
     private let store: SessionStore
     var fails = false
+    /// Called right before the library is written and right after, like an app that is ended there.
+    var onSave: ((_ isCommitted: Bool) -> Void)?
 
     init(_ store: SessionStore) { self.store = store }
 
@@ -1342,7 +1451,9 @@
     func load() throws -> [CoachingSession] { try store.load() }
     func save(_ sessions: [CoachingSession], analysisTakeIDs: Set<UUID>?) throws {
       if fails { throw CocoaError(.fileWriteOutOfSpace) }
+      onSave?(false)
       try store.save(sessions, analysisTakeIDs: analysisTakeIDs)
+      onSave?(true)
     }
     func recordingURL(sessionID: UUID, takeID: UUID) throws -> URL {
       try store.recordingURL(sessionID: sessionID, takeID: takeID)
