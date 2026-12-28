@@ -139,10 +139,13 @@ extension AppModel {
       SmartTitleRules.transcriptPassesGates(transcript), pendingTitles[sessionID] == nil
     else { return }
 
-    pendingTitles[sessionID] = Task(priority: .utility) { [weak self, suggestTitle] in
+    pendingTitles[sessionID] = Task(priority: .utility) { [weak self, suggestTitle, titleStatus] in
       defer { self?.pendingTitles[sessionID] = nil }
       do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-      guard self?.canName(sessionID, sourceID: sourceID, fallback: fallback) == true,
+      let ready = await SmartTitleGenerator.waitForModel(status: titleStatus) {
+        self?.canName(sessionID, sourceID: sourceID, fallback: fallback) == true
+      }
+      guard ready,
         let title = await suggestTitle(transcript), !Task.isCancelled,
         let self, canName(sessionID, sourceID: sourceID, fallback: fallback)
       else { return }

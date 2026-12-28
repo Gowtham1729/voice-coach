@@ -1,8 +1,8 @@
 import Foundation
 
 public enum SmartTitleRules {
-  public static let minTranscriptCharacters = 24
-  public static let minTranscriptWords = 5
+  public static let minTranscriptCharacters = 12
+  public static let minTranscriptWords = 3
   public static let maxTranscriptCharacters = 1_800
   public static let maxTitleCharacters = 56
   public static let maxTitleWords = 8
@@ -14,10 +14,17 @@ public enum SmartTitleRules {
   private static let wrappingCharacters = CharacterSet(charactersIn: "\"'“”‘’.!?")
 
   public static func transcriptPassesGates(_ text: String) -> Bool {
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard trimmed.count >= minTranscriptCharacters else { return false }
-    let words = trimmed.split(whereSeparator: \.isWhitespace)
-    return words.filter { $0.contains(where: \.isLetter) }.count >= minTranscriptWords
+    let letters = text.lowercased().filter(\.isLetter)
+    // Japanese and Chinese often have no spaces between words.
+    let unspaced = letters.filter { character in
+      guard let scalar = character.unicodeScalars.first else { return false }
+      return (0x3040...0x30FF).contains(scalar.value) || (0x3400...0x9FFF).contains(scalar.value)
+    }
+    if unspaced.count >= 8, Set(unspaced).count >= 5 { return true }
+    guard letters.count >= minTranscriptCharacters else { return false }
+    let words = text.lowercased().split(whereSeparator: \.isWhitespace)
+      .map { $0.filter(\.isLetter) }.filter { !$0.isEmpty }
+    return Set(words).count >= minTranscriptWords
   }
 
   public static func clipTranscript(_ text: String) -> String {

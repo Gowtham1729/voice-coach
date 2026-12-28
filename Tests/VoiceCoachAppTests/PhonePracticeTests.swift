@@ -1067,6 +1067,8 @@
     // Hold the result until the test has changed the library. Even a cancelled request can reply.
     @MainActor
     private final class Suggestion {
+      var status: SmartTitleGenerator.Status = .available
+      var checks = 0
       var transcript: String?
       var reply: CheckedContinuation<String?, Never>?
 
@@ -1093,7 +1095,12 @@
       defaults.set(true, forKey: key)
       defaults.set(false, forKey: LibraryWords.key)
       let suggestion = Suggestion()
-      let phone = try PhoneFixture(suggestTitle: { await suggestion.suggest($0) })
+      let phone = try PhoneFixture(
+        titleStatus: {
+          suggestion.checks += 1
+          return suggestion.status
+        },
+        suggestTitle: { await suggestion.suggest($0) })
       defer {
         phone.model.cancelPendingTitles()
         suggestion.finish(nil)
@@ -1111,6 +1118,63 @@
       try await phone.until { _ in suggestion.reply != nil }
       #expect(suggestion.transcript == SamplePractice.text)
       return task
+    }
+
+    @Test("Only a preparing model gets a bounded wait")
+    func readiness() async {
+      var waits = 0
+      let ready = await SmartTitleGenerator.waitForModel(
+        status: { waits == 2 ? .available : .modelNotReady },
+        pause: { waits += 1 }, eligible: { true })
+      #expect(ready && waits == 2)
+      waits = 0
+      let timedOut = await SmartTitleGenerator.waitForModel(
+        status: { .modelNotReady }, pause: { waits += 1 }, eligible: { true })
+      #expect(!timedOut && waits == 30)
+      var instant = ContinuousClock.now
+      let afterSuspension = await SmartTitleGenerator.waitForModel(
+        status: { waits == 30 ? .modelNotReady : .available },
+        pause: { waits += 1; instant = instant.advanced(by: .seconds(3600)) },
+        now: { instant }, eligible: { true })
+      #expect(!afterSuspension && waits == 31)
+      for status in [SmartTitleGenerator.Status.deviceNotEligible, .appleIntelligenceNotEnabled, .unavailable] {
+        let usable = await SmartTitleGenerator.waitForModel(
+          status: { status }, pause: { Issue.record("Unexpected retry") }, eligible: { true })
+        #expect(!usable)
+      }
+    }
+
+    @Test("Saving finishes during model preparation and late readiness respects edits",
+      arguments: ["ready", "opt out", "rename", "hide", "hide in Library", "delete"])
+    func preparing(_ change: String) async throws {
+      try await withTitles { phone, id, suggestion in
+        suggestion.status = .modelNotReady
+        phone.recorder.record(TakeRequest(sessionID: id, newPractice: .freeSpeech))
+        try await phone.finishRecording()
+        let task = try #require(phone.model.pendingTitles[id])
+        try await phone.until { _ in suggestion.checks > 0 }
+        let practice = try #require(phone.model.selectedSession)
+        let fallback = AppModel.freeSpeechName(date: practice.createdAt)
+        #expect(practice.hasDefaultName && practice.name == fallback)
+        #expect(phone.leftoverDrafts.isEmpty)
+        #expect(try phone.store.load().first { $0.id == id }?.name == fallback)
+        switch change {
+        case "opt out": defaults.set(false, forKey: key)
+        case "rename": phone.model.rename(id, to: fallback)
+        case "hide": phone.model.setHidesWords(true, for: id)
+        case "hide in Library": defaults.set(true, forKey: LibraryWords.key)
+        case "delete": phone.model.deleteSession(id)
+        default: break
+        }
+        suggestion.status = .available
+        try await phone.until { _ in suggestion.reply != nil || phone.model.pendingTitles[id] == nil }
+        #expect((suggestion.transcript != nil) == (change == "ready"))
+        suggestion.finish("Friday Review")
+        await task.value
+        let saved = try phone.store.load().first { $0.id == id }
+        #expect(saved?.name == (change == "delete" ? nil : change == "ready" ? "Friday Review" : fallback))
+        #expect(phone.model.pendingTitles.isEmpty)
+      }
     }
 
     @Test("A suggestion edits only the practice name and stays masked when words are hidden")
@@ -1141,7 +1205,7 @@
     }
 
     @Test(
-      "Failure, cancellation, privacy and manual edits keep the date",
+      "Failure, cancellation, privacy and manual edits keep the free speech name",
       arguments: [
         "failure", "cancel", "opt out", "off then on", "hide", "hide in Library", "rename",
         "rename away and back", "delete source", "write failure",
@@ -1150,7 +1214,7 @@
       try await withTitles { phone, id, suggestion in
         let task = try await save(phone, id, suggestion)
         let practice = try #require(phone.model.selectedSession)
-        let fallback = practice.name
+        let fallback = AppModel.freeSpeechName(date: practice.createdAt)
         switch change {
         case "cancel": task.cancel()
         case "opt out": defaults.set(false, forKey: key)
@@ -1233,6 +1297,7 @@
 
     init(
       root: URL? = nil, capture: any SystemAudioCapturing = NoSystemAudioCapture(),
+      titleStatus: @escaping @MainActor () -> SmartTitleGenerator.Status = { .available },
       suggestTitle: @escaping @Sendable (String) async -> String? = { _ in nil }
     ) throws {
       self.root =
@@ -1242,6 +1307,7 @@
         dependencies: AppDependencies(
           recorder: audio, systemAudioCapture: capture, sessionStore: store,
           sessionChatResponder: LocalSessionChatResponder(),
+          titleStatus: titleStatus,
           suggestTitle: suggestTitle,
           transcribe: { _, _, _ in
             TranscriptionOutcome(result: SamplePractice.transcription, engine: .system)

@@ -2,19 +2,13 @@ import SwiftUI
 import VoiceCoachCore
 
 struct SettingsScreen: View {
-  @EnvironmentObject private var model: AppModel
-
   var body: some View {
     StudioList {
       Section {
         LanguageRow()
+        SmartTitlesRow()
         SpeechModelRow()
-      } header: {
-        Text("Transcription")
-      } footer: {
-        Text(model.speechLanguageFooter)
       }
-      PracticeTitleSettings()
       #if ICHIDO_SCENARIOS
         ScenarioSettingsSection()
       #endif
@@ -24,36 +18,28 @@ struct SettingsScreen: View {
   }
 }
 
-private struct PracticeTitleSettings: View {
+private struct SmartTitlesRow: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.scenePhase) private var phase
-  @Environment(\.dynamicTypeSize) private var size
   @AppStorage(AutoTitlePreference.storageKey) private var enabled = AutoTitlePreference.default
   @AppStorage(LibraryWords.key) private var hidesWords = false
-  @State private var status = SmartTitleGenerator.status
+  @State private var status: SmartTitleGenerator.Status?
 
   var body: some View {
-    Section {
-      if size.isAccessibilitySize {
-        VStack(alignment: .leading, spacing: 8) {
-          label.accessibilityHidden(true)
-          toggle.labelsHidden().frame(maxWidth: .infinity, alignment: .trailing)
+    Toggle(isOn: $enabled) {
+      VStack(alignment: .leading, spacing: 4) {
+        Text("Smart Titles").foregroundStyle(Studio.ink)
+        if let detail {
+          Text(detail).font(.subheadline).foregroundStyle(Studio.secondary)
         }
-      } else {
-        toggle
       }
-    } header: {
-      Text("Practice names")
-    } footer: {
-      VStack(alignment: .leading, spacing: 6) {
-        Text("New free speech titles can include your words. They’re made on this iPhone.")
-        Text(readiness)
-      }
-      .foregroundStyle(Studio.secondary)
       .fixedSize(horizontal: false, vertical: true)
     }
-    .task(id: phase) {
-      guard phase == .active else { return }
+    .onChange(of: enabled) {
+      if !enabled { model.cancelPendingTitles() }
+    }
+    .task(id: enabled && phase == .active) {
+      guard enabled, phase == .active else { return }
       status = SmartTitleGenerator.status
       while status == .modelNotReady {
         do { try await Task.sleep(for: .seconds(5)) } catch { return }
@@ -62,34 +48,15 @@ private struct PracticeTitleSettings: View {
     }
   }
 
-  private var label: some View {
-    Text("Name practices from transcripts")
-      .foregroundStyle(Studio.ink)
-      .fixedSize(horizontal: false, vertical: true)
-  }
-
-  private var toggle: some View {
-    Toggle(isOn: $enabled) { label }
-      .onChange(of: enabled) {
-        if !enabled { model.cancelPendingTitles() }
-      }
-  }
-
-  private var readiness: String {
-    if hidesWords {
-      return "Naming is paused while words are hidden in Library. You can rename practices by hand."
-    }
+  private var detail: String? {
+    guard enabled, let status else { return nil }
+    if hidesWords { return "Paused while Library words are hidden" }
     switch status {
-    case .available:
-      return "Apple Intelligence is ready. If it can’t suggest a name, Ichido uses the date."
-    case .deviceNotEligible:
-      return "This iPhone doesn’t support Apple Intelligence. Ichido uses the date. You can rename practices by hand."
-    case .appleIntelligenceNotEnabled:
-      return "Turn on Apple Intelligence in Settings. Until then, Ichido uses the date."
-    case .modelNotReady:
-      return "Keep your iPhone online while Apple Intelligence gets ready. Until then, Ichido uses the date."
-    case .unavailable:
-      return "Apple Intelligence is unavailable. Ichido uses the date. You can rename practices by hand."
+    case .available: return nil
+    case .modelNotReady: return "Preparing"
+    case .appleIntelligenceNotEnabled: return "Turn on Apple Intelligence in Settings"
+    case .deviceNotEligible: return "Unsupported on this iPhone"
+    case .unavailable: return "Unavailable"
     }
   }
 }
@@ -194,13 +161,6 @@ struct LanguageScreen: View {
 }
 
 extension AppModel {
-  var speechLanguageFooter: String {
-    if !isCheckingSpeechLanguages, case .unavailable(let message) = systemTranscriptionStatus {
-      return message
-    }
-    return "Used for transcripts in new practices."
-  }
-
   var canChooseSpeechLanguage: Bool {
     !isRecording && !isAnalyzing && !mimicIsPreparing
       && !isInstallingSpeechAssets && !isCheckingSpeechLanguages
@@ -250,7 +210,6 @@ extension AppModel {
 
 /// Shown when transcripts need attention: a download, or a language Apple doesn't cover.
 struct SpeechModelRow: View {
-  var showsUnavailable = false
   @EnvironmentObject private var model: AppModel
   @Environment(\.scenePhase) private var scenePhase
 
@@ -275,9 +234,7 @@ struct SpeechModelRow: View {
           if scenePhase == .active { await model.observeSpeechDownload() }
         }
       case .unavailable(let message):
-        if showsUnavailable {
-          Text(message).font(.subheadline).foregroundStyle(Studio.secondary)
-        }
+        Text(message).font(.subheadline).foregroundStyle(Studio.secondary)
       }
     }
   }
