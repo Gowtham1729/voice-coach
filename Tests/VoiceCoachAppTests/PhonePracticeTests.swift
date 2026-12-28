@@ -948,6 +948,155 @@
     }
   }
 
+  @Suite("Automatic practice names", .serialized)
+  @MainActor
+  struct PracticeTitleTests {
+    private let key = AutoTitlePreference.storageKey
+    private let defaults = UserDefaults.standard
+
+    // Hold the result until the test has changed the library. Even a cancelled request can reply.
+    @MainActor
+    private final class Suggestion {
+      var transcript: String?
+      var reply: CheckedContinuation<String?, Never>?
+
+      func suggest(_ text: String) async -> String? {
+        transcript = text
+        return await withCheckedContinuation { reply = $0 }
+      }
+
+      func finish(_ title: String?) {
+        reply?.resume(returning: title)
+        reply = nil
+      }
+    }
+
+    private func withTitles(
+      _ action: (PhoneFixture, UUID, Suggestion) async throws -> Void
+    ) async throws {
+      let previous = defaults.object(forKey: key)
+      let hidden = defaults.object(forKey: LibraryWords.key)
+      defer {
+        defaults.set(previous, forKey: key)
+        defaults.set(hidden, forKey: LibraryWords.key)
+      }
+      defaults.set(true, forKey: key)
+      defaults.set(false, forKey: LibraryWords.key)
+      let suggestion = Suggestion()
+      let phone = try PhoneFixture(suggestTitle: { await suggestion.suggest($0) })
+      defer {
+        phone.model.cancelPendingTitles()
+        suggestion.finish(nil)
+        phone.cleanUp()
+      }
+      try await action(phone, UUID(), suggestion)
+    }
+
+    private func save(
+      _ phone: PhoneFixture, _ id: UUID, _ suggestion: Suggestion
+    ) async throws -> Task<Void, Never> {
+      phone.recorder.record(TakeRequest(sessionID: id, newPractice: .freeSpeech))
+      try await phone.finishRecording()
+      let task = try #require(phone.model.pendingTitles[id])
+      try await phone.until { _ in suggestion.reply != nil }
+      #expect(suggestion.transcript == SamplePractice.text)
+      return task
+    }
+
+    @Test("A suggestion edits only the practice name and stays masked when words are hidden")
+    func success() async throws {
+      try await withTitles { phone, id, suggestion in
+        let task = try await save(phone, id, suggestion)
+        let practice = try #require(phone.model.selectedSession)
+        let take = try #require(practice.takes.first)
+        #expect(practice.name == RecordingTitle.make(date: take.createdAt))
+        let analysis = phone.store.analysisURL(sessionID: id, takeID: take.id)
+        let before = try Data(contentsOf: analysis)
+        suggestion.finish("Friday Review")
+        await task.value
+        let saved = try #require(phone.store.load().first { $0.id == id })
+        #expect(saved.name == "Friday Review")
+        #expect(saved.name(of: take.id) == "Recording 1")
+        #expect(saved.state?.isNamedByHand == false)
+        #expect(try Data(contentsOf: analysis) == before)
+        #expect(phone.model.pendingTitles.isEmpty)
+        defaults.set(true, forKey: LibraryWords.key)
+        #expect(phone.model.safeTitle(of: saved, inLibrary: true).hasPrefix("Practice "))
+        #expect(phone.model.libraryPractices(filter: .all, query: "Friday").isEmpty)
+        phone.model.setHidesWords(true, for: id)
+        let hidden = try #require(phone.model.selectedSession)
+        #expect(phone.model.safeTitle(of: hidden).hasPrefix("Practice "))
+      }
+    }
+
+    @Test("Failure, cancellation, privacy and manual edits keep the date", arguments: [
+      "failure", "cancel", "opt out", "off then on", "hide", "hide in Library", "rename",
+      "rename away and back", "delete source", "write failure",
+    ])
+    func lateReply(_ change: String) async throws {
+      try await withTitles { phone, id, suggestion in
+        let task = try await save(phone, id, suggestion)
+        let practice = try #require(phone.model.selectedSession)
+        let fallback = practice.name
+        switch change {
+        case "cancel": task.cancel()
+        case "opt out": defaults.set(false, forKey: key)
+        case "off then on":
+          defaults.set(false, forKey: key)
+          phone.model.cancelPendingTitles()
+          defaults.set(true, forKey: key)
+        case "hide": phone.model.setHidesWords(true, for: id)
+        case "hide in Library": defaults.set(true, forKey: LibraryWords.key)
+        case "rename": phone.model.rename(id, to: fallback)
+        case "rename away and back":
+          phone.model.rename(id, to: "My practice")
+          phone.model.rename(id, to: fallback)
+        case "delete source":
+          phone.recorder.record(TakeRequest(sessionID: id))
+          try await phone.finishRecording()
+          phone.model.removeTake(try #require(practice.takes.first?.id), from: id)
+          let retry = try #require(phone.model.selectedSession?.takes.first)
+          #expect(phone.model.selectedSession?.name(of: retry.id) == "Recording 2")
+        case "write failure": phone.store.fails = true
+        default: break
+        }
+        suggestion.finish(change == "failure" ? nil : "Friday Review")
+        await task.value
+        #expect(phone.model.selectedSession?.name == fallback)
+        #expect(try phone.store.load().first { $0.id == id }?.name == fallback)
+        #expect(phone.model.pendingTitles.isEmpty)
+      }
+    }
+
+    @Test("Only a new, complete free speech practice can request a name")
+    func eligibility() async throws {
+      try await withTitles { phone, id, _ in
+        defaults.removeObject(forKey: key)
+        #expect(!AutoTitlePreference.isEnabled)
+        phone.recorder.record(TakeRequest(sessionID: id, newPractice: .freeSpeech))
+        try await phone.finishRecording()
+        #expect(phone.model.pendingTitles.isEmpty)
+        defaults.set(true, forKey: key)
+        phone.recorder.record(TakeRequest(sessionID: id))
+        try await phone.finishRecording()
+        phone.recorder.record(TakeRequest(sessionID: UUID(), newPractice: .line("My line")))
+        try await phone.finishRecording()
+        try await phone.recordTake()
+        #expect(phone.model.pendingTitles.isEmpty)
+        phone.recorder.record(TakeRequest(sessionID: UUID(), newPractice: .freeSpeech))
+        try await phone.until { $0.phase == .recording }
+        phone.recorder.tick(elapsed: 1)
+        phone.recorder.systemStopped()
+        try await phone.until { $0.phase == .ready }
+        #expect(phone.model.pendingTitles.isEmpty)
+        defaults.set(true, forKey: LibraryWords.key)
+        phone.recorder.record(TakeRequest(sessionID: UUID(), newPractice: .freeSpeech))
+        try await phone.finishRecording()
+        #expect(phone.model.pendingTitles.isEmpty)
+      }
+    }
+  }
+
   // MARK: - Fixtures
 
   /// A library with one reference practice, a pretend microphone and a store that can fail.
@@ -969,7 +1118,10 @@
         atPath: root.appendingPathComponent("Drafts").path)) ?? []
     }
 
-    init(root: URL? = nil) throws {
+    init(
+      root: URL? = nil,
+      suggestTitle: @escaping @Sendable (String) async -> String? = { _ in nil }
+    ) throws {
       self.root =
         root ?? FileManager.default.temporaryDirectory.appendingPathComponent("phone-\(UUID())")
       store = FailingStore(try SessionStore(rootURL: self.root))
@@ -977,6 +1129,7 @@
         dependencies: AppDependencies(
           recorder: audio, systemAudioCapture: NoSystemAudioCapture(), sessionStore: store,
           sessionChatResponder: LocalSessionChatResponder(),
+          suggestTitle: suggestTitle,
           transcribe: { _, _, _ in
             TranscriptionOutcome(result: SamplePractice.transcription, engine: .system)
           }))

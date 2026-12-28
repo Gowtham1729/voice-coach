@@ -10,6 +10,9 @@ struct AppDependencies {
   let systemAudioCapture: any SystemAudioCapturing
   let sessionStore: any SessionStoring
   let sessionChatResponder: any SessionChatResponding
+  #if os(iOS)
+    var suggestTitle: @Sendable (String) async -> String? = SmartTitleGenerator.suggestTitle
+  #endif
   var transcribe:
     @Sendable (URL, TranscriptionEnginePreference, Locale?) async throws -> TranscriptionOutcome = {
       url, engine, locale in

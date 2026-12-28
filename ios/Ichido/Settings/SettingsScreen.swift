@@ -14,12 +14,83 @@ struct SettingsScreen: View {
       } footer: {
         Text(model.speechLanguageFooter)
       }
+      PracticeTitleSettings()
       #if ICHIDO_SCENARIOS
         ScenarioSettingsSection()
       #endif
     }
     .navigationTitle("Settings")
     .navigationBarTitleDisplayMode(.inline)
+  }
+}
+
+private struct PracticeTitleSettings: View {
+  @EnvironmentObject private var model: AppModel
+  @Environment(\.scenePhase) private var phase
+  @Environment(\.dynamicTypeSize) private var size
+  @AppStorage(AutoTitlePreference.storageKey) private var enabled = AutoTitlePreference.default
+  @AppStorage(LibraryWords.key) private var hidesWords = false
+  @State private var status = SmartTitleGenerator.status
+
+  var body: some View {
+    Section {
+      if size.isAccessibilitySize {
+        VStack(alignment: .leading, spacing: 8) {
+          label.accessibilityHidden(true)
+          toggle.labelsHidden().frame(maxWidth: .infinity, alignment: .trailing)
+        }
+      } else {
+        toggle
+      }
+    } header: {
+      Text("Practice names")
+    } footer: {
+      VStack(alignment: .leading, spacing: 6) {
+        Text("New free speech titles can include your words. They’re made on this iPhone.")
+        Text(readiness)
+      }
+      .foregroundStyle(Studio.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .task(id: phase) {
+      guard phase == .active else { return }
+      status = SmartTitleGenerator.status
+      while status == .modelNotReady {
+        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        status = SmartTitleGenerator.status
+      }
+    }
+  }
+
+  private var label: some View {
+    Text("Name practices from transcripts")
+      .foregroundStyle(Studio.ink)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
+  private var toggle: some View {
+    Toggle(isOn: $enabled) { label }
+      .onChange(of: enabled) {
+        if !enabled { model.cancelPendingTitles() }
+      }
+  }
+
+  private var readiness: String {
+    if hidesWords {
+      return "Naming is paused while words are hidden in Library. You can rename practices by hand."
+    }
+    switch status {
+    case .available:
+      return "Apple Intelligence is ready. If it can’t suggest a name, Ichido uses the date."
+    case .deviceNotEligible:
+      return "This iPhone doesn’t support Apple Intelligence. Ichido uses the date. You can rename practices by hand."
+    case .appleIntelligenceNotEnabled:
+      return "Turn on Apple Intelligence in Settings. Until then, Ichido uses the date."
+    case .modelNotReady:
+      return "Keep your iPhone online while Apple Intelligence gets ready. Until then, Ichido uses the date."
+    case .unavailable:
+      return "Apple Intelligence is unavailable. Ichido uses the date. You can rename practices by hand."
+    }
   }
 }
 
