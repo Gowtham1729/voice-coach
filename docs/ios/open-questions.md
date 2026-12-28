@@ -2,18 +2,18 @@
 
 Use the [v1 PRD](product/prd.md) for scope and the [synthesis](research/synthesis.md) for background. The numbers below are proposed test targets. They have yet to be measured on iPhone. Move each answer to the [decision log](decisions.md).
 
-## On a real iPhone, after the Pass 1 redesign
+## On a real iPhone, after Library first
 
-The simulator has no real microphone, headphones, calls, speech recognition or sound from other apps. [pass-1-acceptance.csv](pass-1-acceptance.csv) lists what passed there. These checks are left:
+The simulator has no real microphone, headphones, calls, speech recognition or sound from other apps. These checks are left:
 
-1. **First sound.** In Direct, tap Record take and speak at once. Is the first syllable whole? Does the phone tap you when recording starts, without that tap being heard in the take?
-2. **Speak Along on the speaker.** Is the reference removed from the take, and does your voice stay clear? Repeat with wired and Bluetooth headphones, and check the microphone name on screen.
-3. **Interruptions.** Take a call, then unplug or disconnect headphones, once before recording starts and once during it. The sound so far should be kept as a take that stopped early, and nothing should start again by itself.
-4. **Permissions.** Allow and refuse the microphone on a new install, then change it in iPhone Settings and come back.
-5. **iPhone audio.** Refuse Apple's screen-sharing prompt once, then allow it and record a clip from another app. The microphone must stay off.
+1. **First sound.** Tap Record and speak at once. Is the first syllable whole? Does the phone tap you when recording starts, without that tap being heard in the recording?
+2. **Double tap.** Double-tap Record, in Library and in a practice. It should start one recording and not stop it. Then check that a single quick Stop always works.
+3. **Interruptions.** Take a call, then unplug or disconnect headphones, while recording. The sound so far should be kept as a recording that stopped early, and nothing should start again by itself.
+4. **Permissions.** Allow and refuse the microphone on a new install, then change it in iPhone Settings and come back. Allowing it must not start a recording.
+5. **App audio.** Refuse Apple's screen-sharing prompt once, then allow it and record a clip from another app. The microphone must stay off. Then try an app that blocks recording, stop sharing from Control Center, and leave a clip for a day.
 6. **Speech recognition.** Download a language, retry a missing transcript, then transcribe again in another language.
 7. **Files and Photos.** Open a long clip from iCloud and a video from Photos.
-8. **VoiceOver, Reduce Motion and Reduce Transparency.** Record a take, choose an older one and step through a chart.
+8. **VoiceOver, Reduce Motion and Reduce Transparency.** Record, play and open an older recording, then step through a chart.
 9. **Learners.** Six people try the five tasks in the last row of the table without help. Aim for five of six on each.
 
 ## With the first working build
