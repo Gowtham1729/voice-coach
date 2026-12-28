@@ -83,6 +83,8 @@ struct PracticeScreen: View {
     return name == sentence || name == String(sentence.prefix(80)) ? "Practice" : name
   }
 
+  private var hasRecordings: Bool { app.session?.takes.isEmpty == false }
+
   private var practice: some View {
     ScrollViewReader { reader in
       CardPage {
@@ -91,9 +93,8 @@ struct PracticeScreen: View {
           RecordingCard()
         } else {
           notice
-          if let session = app.session {
-            RecordingsList(session: session)
-          }
+          // “No recordings yet” would be wrong while the first one is being started or saved.
+          if hasRecordings || !app.recorder.isBusy { RecordingsList(session: app.session) }
         }
       }
       .onChange(of: app.recorder.savedTakeID) { _, saved in
@@ -118,7 +119,8 @@ struct PracticeScreen: View {
     {
       NoticeCard(
         symbol: "speaker.slash", title: "The reference audio is missing",
-        text: "You can still record. Your recordings are still here.")
+        text: hasRecordings
+          ? "You can still record. Your recordings are still here." : "You can still record.")
     }
   }
 }

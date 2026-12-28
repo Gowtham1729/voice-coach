@@ -5,19 +5,22 @@ import VoiceCoachSession
 /// Every recording of a practice, newest first. The round button previews one here, and the rest
 /// of the row opens its details.
 struct RecordingsList: View {
-  let session: CoachingSession
+  /// Free speech and a new line have no practice until their first recording is saved.
+  let session: CoachingSession?
 
   var body: some View {
-    if !session.takes.isEmpty {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text("Recordings").font(.title3.weight(.semibold))
-        Text("\(session.takeCount)").foregroundStyle(Studio.secondary)
+    let newestFirst = Array((session?.takes ?? []).reversed())
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Text("Recordings").font(.title3.weight(.semibold))
+      if !newestFirst.isEmpty {
+        Text("\(newestFirst.count)").foregroundStyle(Studio.secondary)
       }
-      .accessibilityElement(children: .combine)
-      .accessibilityAddTraits(.isHeader)
-      .padding(.horizontal, 4)
-      .padding(.top, 8)
-      let newestFirst = Array(session.takes.reversed())
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isHeader)
+    .padding(.horizontal, 4)
+    .padding(.top, 8)
+    if let session, !newestFirst.isEmpty {
       // Each row looks for its audio file, so only the ones on screen are made.
       LazyVStack(spacing: 0) {
         ForEach(newestFirst) { take in
@@ -26,6 +29,8 @@ struct RecordingsList: View {
         }
       }
       .studioCard(cornerRadius: Phone.cardRadius)
+    } else {
+      Text("No recordings yet").foregroundStyle(Studio.secondary).card()
     }
   }
 }

@@ -68,6 +68,7 @@ On iPhone, **Practice** is the activity and **Recording** is the learner’s sav
 | From Files… / From Photos… | Imports in Library’s **More** menu. |
 | Round play button | The same for the reference and every recording. The symbol changes between play and pause, without a word beside it. VoiceOver names the action and the clip, such as “Play reference”. |
 | Create practice | Saves the selected part of a clip and opens the practice. Its cue is “Only the selection is saved.” It is the last step, so ask nothing after it. |
+| No recordings yet | Stands in for the list under **Recordings** until the first one is saved. Says nothing else, because **Record** is right below it. |
 | Recording 2 details | One recording with its reference, transcript and charts. |
 | Compare | **Words**, **Pitch**, **Timing** and **Emphasis** for the reference and that recording. Hidden when the words don’t line up or are hidden. |
 | Compare “Friday” | Plays one word in two clips, the reference or earlier recording first. Always name the word. |
