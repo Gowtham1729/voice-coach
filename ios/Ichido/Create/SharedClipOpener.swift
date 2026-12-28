@@ -91,6 +91,8 @@ final class SharedClipOpener {
   }
 
   private func isFree(_ app: AppState, fromAnyScreen: Bool) -> Bool {
+    // When Control Center brought Ichido forward, answer that tap before opening a queued file.
+    guard !AudioControlRequest.shared.isWaiting else { return false }
     let model = app.model
     // A practice without a library entry still waits for its first recording to be saved.
     let onlyShowsWhatIsSaved =

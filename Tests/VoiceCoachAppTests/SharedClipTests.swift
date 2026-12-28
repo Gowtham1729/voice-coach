@@ -154,6 +154,24 @@
       }
     }
 
+    @Test("A Control Center launch leaves a shared clip waiting for Library")
+    func audioControlFirst() async throws {
+      try await withSetup { setup in
+        let id = try await setup.share(try setup.sound())
+        let request = AudioControlRequest.shared
+        request.isWaiting = true
+        defer { request.isWaiting = false }
+        #expect(setup.look() && setup.app.path.isEmpty)
+        request.isWaiting = false
+        setup.app.path = [.deviceAudioIntro]
+        #expect(setup.look() && setup.inbox.files().map(\.id) == [id])
+        setup.app.path = []
+        #expect(!setup.look() && setup.app.path == [.clip])
+        try await setup.ready()
+        #expect(setup.phone.model.openClip?.id == id)
+      }
+    }
+
     @Test("Coming back to a saved practice opens the file at once")
     func fromPractice() async throws {
       try await withSetup { setup in
