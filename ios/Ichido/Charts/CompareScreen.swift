@@ -214,7 +214,10 @@ private struct ComparePlayer: View {
   }
 
   private var picker: some View {
-    Picker("Listen to", selection: Binding(get: { playsReference }, set: change)) {
+    // Swift 6.3 crashes when a setter is passed by name.
+    Picker(
+      "Listen to", selection: Binding(get: { playsReference }, set: { change($0) })
+    ) {
       Text("Reference").tag(true)
       Text(clips.recording.name).tag(false)
     }
