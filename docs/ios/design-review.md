@@ -4,7 +4,7 @@ The first column summarizes [Apple’s Human Interface Guidelines](https://devel
 
 | Apple guidance | Pass in Ichido | Fail in Ichido |
 | --- | --- | --- |
-| [Settings](https://developer.apple.com/design/human-interface-guidelines/settings) — Choose useful defaults. Keep task choices close to the task. | Settings shows the transcription language for new practices. **Record** and **App audio…** are in Library. | Recording another app requires a trip to Settings. |
+| [Settings](https://developer.apple.com/design/human-interface-guidelines/settings) — Choose useful defaults. Keep task choices close to the task. | Settings shows the transcription language for new practices. **Record** and **App audio** are in Library. | Recording another app requires a trip to Settings. |
 | [Typography](https://developer.apple.com/design/human-interface-guidelines/typography) — Use built-in text styles to show what matters most. | Use SwiftUI `.headline` for a heading, `.body` for the transcript and `.footnote` for supporting text. | The version number competes with **Language**, or the transcript uses tiny fixed text. |
 | [Layout](https://developer.apple.com/design/human-interface-guidelines/layout) — Align related items and use space to separate groups. | Settings row titles share a leading edge. The language note sits close to its row. | The note looks attached to the next section, or the bottom controls cover the last line. |
 | [Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons) — Make the main action easy to find and tap. | Use a SwiftUI `Button` for **Stop**. Keep **Discard…** separate and less prominent. | **Stop** and **Discard…** look alike and are easy to tap by mistake. |
