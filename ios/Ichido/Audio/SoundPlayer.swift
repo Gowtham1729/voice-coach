@@ -38,8 +38,6 @@ struct SoundItem: Equatable {
 @Observable
 final class SoundPlayer {
   nonisolated static let endTolerance = 0.03
-  /// The reference under a Speak Along recording.
-  static let alongLabel = "along"
 
   /// What is playing or paused. Nil at rest.
   private(set) var items: [SoundItem] = []
@@ -48,7 +46,6 @@ final class SoundPlayer {
   private(set) var time: Double = 0
   /// Which button started this. Lets that button show Stop.
   private(set) var label: String?
-  private(set) var failed = false
   var playbackError: String?
   var referenceRate: Float = 1 {
     didSet { if usesReferenceRate { output.playbackRate = referenceRate } }
@@ -58,7 +55,6 @@ final class SoundPlayer {
   @ObservationIgnored var keepsSession = false
   @ObservationIgnored private let output: any AudioRecording
   @ObservationIgnored private var timer: Timer?
-  @ObservationIgnored private var onEnd: ((Bool) -> Void)?
   @ObservationIgnored private var release: Task<Void, Never>?
 
   init(output: any AudioRecording) {
@@ -68,7 +64,6 @@ final class SoundPlayer {
 
   var current: SoundItem? { items.indices.contains(index) ? items[index] : nil }
   var next: SoundItem? { items.indices.contains(index + 1) ? items[index + 1] : nil }
-  var isSequence: Bool { items.count > 1 }
 
   /// The row of this clip is the one playing or paused, and not only a part of it.
   func isActive(_ clip: SoundClip) -> Bool {
@@ -96,9 +91,9 @@ final class SoundPlayer {
     }
   }
 
-  /// Plays each item once, in order. `onEnd` gets false when something stopped it early.
-  func play(_ items: [SoundItem], label: String, onEnd: ((Bool) -> Void)? = nil) {
-    start(items, label: label, onEnd: onEnd)
+  /// Plays each item once, in order.
+  func play(_ items: [SoundItem], label: String) {
+    start(items, label: label)
   }
 
   /// A button for a labeled part or pair: starts it, or stops it while it plays.
@@ -122,19 +117,7 @@ final class SoundPlayer {
 
   func stop() {
     guard !items.isEmpty else { return }
-    finish(completed: false)
-  }
-
-  /// Scrubbing or selecting another voice must keep the rest of a full playback queue.
-  /// A paused player stays paused. No selected word limits the end of a clip.
-  func cue(_ clips: [SoundClip], at position: Double, playing: Bool) {
-    guard let first = clips.first else { return }
-    stop()
-    failed = false
-    items = clips.map { SoundItem(clip: $0) }
-    index = 0
-    time = min(max(position, 0), max(first.duration - 0.02, 0))
-    if playing { resume() }
+    finish()
   }
 
   /// Moves inside the active clip and keeps what comes next. On another clip it stops everything
@@ -168,23 +151,18 @@ final class SoundPlayer {
 
   // MARK: - Sequence
 
-  private func start(
-    _ items: [SoundItem], label: String? = nil, onEnd: ((Bool) -> Void)? = nil
-  ) {
+  private func start(_ items: [SoundItem], label: String? = nil) {
     stop()
-    failed = false
     guard let first = items.first else { return }
     self.items = items
     self.label = label
-    self.onEnd = onEnd
     index = 0
     begin(first, at: first.start)
   }
 
   private func begin(_ item: SoundItem, at start: Double) {
     release?.cancel()
-    // Quieter while the microphone is open, so less of it reaches the take.
-    output.playbackVolume = label == Self.alongLabel ? 0.75 : 1
+    output.playbackVolume = 1
     output.playbackRate = usesReferenceRate ? referenceRate : 1
     do {
       try output.play(url: item.clip.url, from: start)
@@ -192,11 +170,8 @@ final class SoundPlayer {
       isPlaying = true
       startTimer()
     } catch {
-      if !keepsSession {
-        playbackError = "\(item.clip.name) couldn’t be played. The audio may be unavailable."
-      }
-      failed = true
-      finish(completed: false)
+      playbackError = "\(item.clip.name) couldn’t be played. The audio may be unavailable."
+      finish()
     }
   }
 
@@ -206,11 +181,11 @@ final class SoundPlayer {
       index += 1
       begin(next, at: next.start)
     } else {
-      finish(completed: true)
+      finish()
     }
   }
 
-  private func finish(completed: Bool) {
+  private func finish() {
     output.stopPlayback()
     stopTimer()
     isPlaying = false
@@ -219,9 +194,6 @@ final class SoundPlayer {
     time = 0
     label = nil
     releaseSoon()
-    let onEnd = onEnd
-    self.onEnd = nil
-    onEnd?(completed)
   }
 
   /// Waits a moment, so the audio session isn't dropped between two sounds.

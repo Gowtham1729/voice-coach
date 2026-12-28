@@ -13,10 +13,13 @@ struct RootView: View {
       LibraryScreen()
         .navigationDestination(for: Route.self) { screen($0) }
     }
+    .background(TapSequence.Watcher())
     .modifier(ErrorAlert())
-    .alert("Playback unavailable", isPresented: Binding(
-      get: { app.player.playbackError != nil },
-      set: { if !$0 { app.player.playbackError = nil } })
+    .alert(
+      "Playback unavailable",
+      isPresented: Binding(
+        get: { app.player.playbackError != nil },
+        set: { if !$0 { app.player.playbackError = nil } })
     ) {
       Button("OK", role: .cancel) {}
     } message: {
@@ -26,12 +29,17 @@ struct RootView: View {
     .onChange(of: model.isCapturingMimicReference) { _, isCapturing in
       app.deviceAudioChanged(isCapturing: isCapturing)
     }
+    .onChange(of: model.isRequestingPermission) { _, isRequesting in
+      if !isRequesting { app.sharingRequestEnded() }
+    }
     .onChange(of: app.recorder.savedTakeID) { _, saved in
       if saved != nil { app.takeSaved() }
     }
     .onChange(of: scenePhase) { _, phase in
       switch phase {
-      case .active: app.recorder.refreshAccess()
+      case .active:
+        app.recorder.refreshAccess()
+        app.clearExpiredClips()
       case .background: finishForBackground()
       default: break
       }
@@ -46,25 +54,26 @@ struct RootView: View {
   private func screen(_ route: Route) -> some View {
     switch route {
     case .practice: PracticeScreen()
-    case .takes: TakesScreen()
-    case .takeDetails(let id): TakeDetailsScreen(id: id)
+    case .details(let id): RecordingDetailsScreen(id: id)
     case .measurements(let id): MeasurementsScreen(id: id)
-    case .charts(let metric, let word): ChartsScreen(metric: metric, word: word)
-    case .playback(let id): PlaybackScreen(id: id)
-    case .wordComparison(let word): ChartsScreen(metric: nil, word: word, showsWords: true)
-    case .transcripts: TranscriptsScreen()
-    case .newPractice: NewPracticeScreen()
+    case .compare(let id, let word): CompareScreen(id: id, word: word)
+    case .playback(let id, let recording): PlaybackScreen(id: id, recordingID: recording)
+    case .referenceTranscript: ReferenceTranscriptScreen()
     case .writeLine: WriteLineScreen()
     case .deviceAudioIntro: DeviceAudioIntroScreen()
     case .deviceAudio: DeviceAudioScreen()
+    case .noDeviceAudio: NoDeviceAudioScreen()
     case .clip: ChoosePhrasesScreen()
+    case .resumeClip(let id): ResumeClipScreen(id: id)
     case .settings: SettingsScreen()
     case .language: LanguageScreen()
     }
   }
 
-  /// iOS closes the microphone when the app leaves the screen. What was said is kept.
+  /// iOS closes the microphone when the app leaves the screen. What was said is kept, and so is a
+  /// clip that phrases are being chosen from.
   private func finishForBackground() {
+    model.keepClips()
     app.recorder.systemStopped()
     if app.recorder.isBusy || model.isAnalyzing { keepRunning() }
   }
@@ -90,7 +99,9 @@ private struct ErrorAlert: ViewModifier {
     content.alert(
       model.errorTitle,
       isPresented: Binding(
-        get: { model.errorMessage != nil }, set: { if !$0 { model.clearError() } })
+        // A capture without sound has its own screen.
+        get: { model.errorMessage != nil && !model.captureWasSilent },
+        set: { if !$0 { model.clearError() } })
     ) {
       Button("OK", role: .cancel) {}
     } message: {

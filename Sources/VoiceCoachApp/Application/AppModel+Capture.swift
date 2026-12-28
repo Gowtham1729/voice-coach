@@ -107,24 +107,24 @@ extension AppModel {
       sourceName = PracticeNaming.cleaned(
         fileName: take.audioURL.deletingPathExtension().lastPathComponent)
     }
-    let staged = FileManager.default.temporaryDirectory.appendingPathComponent(
-      "voice-coach-mimic-\(id).wav")
     Task {
+      var staged: URL?
       do {
-        if FileManager.default.fileExists(atPath: staged.path) {
-          try FileManager.default.removeItem(at: staged)
-        }
-        try FileManager.default.copyItem(at: take.audioURL, to: staged)
+        let url = try stageClip(
+          id, source: take.takeSource, name: sourceName,
+          fileName: "voice-coach-mimic-\(id).wav")
+        staged = url
+        try FileManager.default.copyItem(at: take.audioURL, to: url)
         guard mimicPreparationID == id else {
-          try? FileManager.default.removeItem(at: staged)
+          removeStagedClip(at: url)
           return
         }
         presentMimicDraft(
-          id: id, url: staged, sourceName: sourceName, source: take.takeSource,
+          id: id, url: url, sourceName: sourceName, source: take.takeSource,
           transcription: take.transcription)
         destination = .mimicStart
       } catch {
-        try? FileManager.default.removeItem(at: staged)
+        if let staged { removeStagedClip(at: staged) }
         if mimicPreparationID == id {
           mimicIsPreparing = false
           mimicPreparationID = nil

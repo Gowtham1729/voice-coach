@@ -1,5 +1,35 @@
 import SwiftUI
 
+/// Remembers that Apple's screen-sharing prompt was explained once.
+enum DeviceAudioIntro {
+  static let key = "ichido.audioPromptExplained"
+}
+
+/// Shown once, before Apple's prompt. iPhone can't share sound alone, so the prompt talks about the
+/// screen, which is worrying without a reason.
+struct DeviceAudioIntroScreen: View {
+  @Environment(AppState.self) private var app
+  @EnvironmentObject private var model: AppModel
+
+  var body: some View {
+    CardPage {
+      ExplainerCard(
+        title: "Record sound from another app",
+        text: "iOS asks to share your screen. Ichido saves audio only. Your microphone stays off.")
+      ExplainerCard(
+        title: "Replay from the start.",
+        text:
+          "Start sharing, switch apps and play the clip. Recording starts with the first sound and stops after 90 seconds. Some apps block audio.",
+        isMain: false)
+    }
+    .navigationTitle("Record iPhone audio")
+    .bottomAction {
+      DockButton(title: "Continue", action: app.continueToSharing)
+        .disabled(model.isRequestingPermission)
+    }
+  }
+}
+
 /// Shown while Ichido records another app's sound. The person leaves, plays a clip and comes back.
 struct DeviceAudioScreen: View {
   @EnvironmentObject private var model: AppModel
@@ -10,97 +40,96 @@ struct DeviceAudioScreen: View {
 
   var body: some View {
     CardPage {
-      VStack(alignment: .leading, spacing: 12) {
-        HStack {
-          Label {
-            Text(hasSound ? "Recording app audio" : "Waiting for sound")
-          } icon: {
-            Image(systemName: "speaker.wave.2.fill").foregroundStyle(Studio.accent)
+      if hasSound {
+        LiveCard(
+          title: "Recording app audio", elapsed: model.mimicReferenceCaptureElapsed,
+          levels: levels, note: "Microphone off · Stops at 1:30")
+        DockCue("Return to Ichido and tap Stop to choose a phrase.")
+      } else {
+        ExplainerCard(
+          title: "Waiting for app audio",
+          text: "Replay the clip in the other app, then come back and tap Stop.")
+        DockCue("The first sound starts the 90 seconds, even an ad.")
+      }
+    }
+    .bottomAction {
+      VStack(spacing: 10) {
+        DockCue("Sharing screen · Microphone off")
+        if hasSound {
+          DockButton(title: "Stop", symbol: "stop.fill", style: .stop) {
+            model.captureMimicReferencePressed()
           }
-          .font(.headline)
-          Spacer()
-          if hasSound {
-            Text(
-              Duration.seconds(model.mimicReferenceCaptureElapsed)
-                .formatted(.time(pattern: .minuteSecond))
-            )
-            .fontWeight(.semibold).monospacedDigit()
-          }
+        } else {
+          DockButton(title: "Cancel", style: .outlined, action: model.cancelMimicPreparation)
         }
-        LiveTrace(levels: levels).frame(height: 68).accessibilityHidden(true)
-        Text("Your microphone is off.").font(.subheadline).foregroundStyle(Studio.secondary)
       }
-      .card()
-      .accessibilityElement(children: .combine)
-      .accessibilityAddTraits(.updatesFrequently)
-      VStack(alignment: .leading, spacing: 14) {
-        if !hasSound { Text("Open another app and play your clip. Then come back here.") }
-        Text("Only sound from other apps is saved. Recording stops at 1:30.")
-        Text("Tap Stop to choose the part you want to practice.")
-      }
-      .foregroundStyle(Studio.secondary)
-      .padding(.horizontal, 8)
-      .padding(.top, 8)
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
-      LivePanel(
-        input: "iPhone audio", inputSymbol: "speaker.wave.2",
-        onStop: { model.captureMimicReferencePressed() },
-        onDiscard: {
-          if hasSound { confirmsDiscard = true } else { model.cancelMimicPreparation() }
-        })
-    }
-    .navigationTitle("Record iPhone audio")
+    .navigationTitle(hasSound ? "iPhone audio" : "Record iPhone audio")
     .navigationBarBackButtonHidden()
+    .toolbar {
+      if hasSound {
+        ToolbarItem(placement: .topBarLeading) {
+          Button("Discard…") { confirmsDiscard = true }.tint(Phone.recordText)
+        }
+      }
+    }
     .onChange(of: model.mimicReferenceCaptureElapsed) {
       levels.append(Float(max(0, min(1, (model.mimicReferenceCaptureLevel + 50) / 50))))
     }
-    .alert("Discard this clip?", isPresented: $confirmsDiscard) {
-      Button("Discard clip", role: .destructive, action: model.cancelMimicPreparation)
-      Button("Keep recording", role: .cancel) {}
+    .alert("Discard this capture?", isPresented: $confirmsDiscard) {
+      Button("Cancel", role: .cancel) {}
+      Button("Discard", role: .destructive, action: model.cancelMimicPreparation)
     } message: {
-      Text("The recording will be deleted. You can’t undo this.")
+      Text("This ends sharing and deletes the unsaved audio.")
     }
   }
 }
 
-/// Remembers that Apple's screen-sharing prompt was explained once.
-enum DeviceAudioIntro {
-  static let key = "ichido.audioPromptExplained"
-}
-
-/// Shown before Apple's prompt until the first clip is recorded. iPhone can't share sound alone, so
-/// the prompt talks about the screen, which is worrying without a reason.
-struct DeviceAudioIntroScreen: View {
+/// The other app played nothing Ichido could hear, so there is nothing to choose from.
+struct NoDeviceAudioScreen: View {
+  @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
+  @State private var importing: ImportSource?
 
   var body: some View {
     CardPage {
-      VStack(alignment: .leading, spacing: 28) {
-        VStack(alignment: .leading, spacing: 8) {
-          Text("Apple will ask to share your screen").font(.title2.weight(.semibold))
-            .accessibilityAddTraits(.isHeader)
-          Text("iPhone has no way to share only the sound, so Apple asks about the whole screen.")
-            .foregroundStyle(Studio.secondary)
-        }
-        ExplainerRow(
-          "speaker.wave.2", "Ichido takes only the sound",
-          "It never receives a picture of your screen.")
-        ExplainerRow(
-          "mic.slash", "Your microphone stays off",
-          "Ichido records what your apps play, not your voice or the room.")
-        ExplainerRow(
-          "lock.iphone", "The clip stays on this iPhone", "Recording ends when you tap Stop.")
+      ExplainerCard(
+        title: "No audio captured",
+        text:
+          "Screen sharing ended. Some apps block recording. Replay a different clip or import one you already have."
+      )
+      VStack(spacing: 0) {
+        LinkRow(title: "From Files…", symbol: "folder") { importing = .files }
+        Divider()
+        LinkRow(title: "From Photos…", symbol: "photo") { importing = .photos }
       }
-      .card()
+      .card(padding: 12)
     }
     .navigationTitle("Record iPhone audio")
     .bottomAction {
-      Button(action: { model.captureMimicReferencePressed() }) {
-        Text("Continue").fontWeight(.semibold).frame(maxWidth: .infinity)
+      VStack(spacing: 10) {
+        DockCue("Try again asks to share your screen. Mic off.")
+        DockButton(title: "Try again") { model.captureMimicReferencePressed() }
+          .disabled(!model.canRecordTake)
       }
-      .mainAction()
-      .disabled(model.isRequestingPermission)
     }
+    .clipImporter($importing)
+  }
+}
+
+/// One idea in a short explanation.
+struct ExplainerCard: View {
+  let title: String
+  let text: String
+  var isMain = true
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(title).font(isMain ? .title2.weight(.bold) : .headline)
+        .accessibilityAddTraits(isMain ? .isHeader : [])
+      Text(text).foregroundStyle(Studio.secondary)
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .card()
   }
 }

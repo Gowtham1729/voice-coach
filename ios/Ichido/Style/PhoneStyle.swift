@@ -77,13 +77,7 @@ extension View {
       .studioCard(cornerRadius: Phone.cardRadius)
   }
 
-  /// One full-width main action pinned to the bottom of a screen.
-  func mainAction() -> some View {
-    buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-      .tint(Phone.brand)
-  }
-
-  /// Pins one button above the home indicator, in line with the cards.
+  /// Pins the main action above the home indicator, in line with the cards.
   func bottomAction<Action: View>(@ViewBuilder _ action: () -> Action) -> some View {
     safeAreaInset(edge: .bottom) {
       action()
@@ -157,6 +151,27 @@ struct TextButton: View {
   }
 }
 
+/// A full-width action inside a card.
+struct SoftButton: View {
+  let title: String
+  var symbol: String?
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Group {
+        if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
+      }
+      .fontWeight(.semibold)
+      .foregroundStyle(Studio.accent)
+      .frame(maxWidth: .infinity, minHeight: 46)
+      .background(Phone.soft, in: Capsule())
+      .contentShape(Capsule())
+    }
+    .buttonStyle(.plain)
+  }
+}
+
 /// A row that opens another screen: symbol, title, optional detail and a chevron.
 struct LinkRow: View {
   let title: String
@@ -209,32 +224,6 @@ struct RowLabel: View {
       .multilineTextAlignment(.leading)
     }
     .padding(.vertical, detail == nil ? 0 : 4)
-  }
-}
-
-/// One idea in a short explanation: a large symbol, a heading and a sentence or two.
-struct ExplainerRow: View {
-  let symbol: String
-  let title: String
-  let text: String
-
-  init(_ symbol: String, _ title: String, _ text: String) {
-    self.symbol = symbol
-    self.title = title
-    self.text = text
-  }
-
-  var body: some View {
-    HStack(alignment: .top, spacing: 16) {
-      Image(systemName: symbol).font(.title).foregroundStyle(Studio.accent)
-        .frame(width: 44).accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(title).font(.headline)
-        Text(text).font(.subheadline).foregroundStyle(Studio.secondary)
-      }
-      .fixedSize(horizontal: false, vertical: true)
-    }
-    .accessibilityElement(children: .combine)
   }
 }
 

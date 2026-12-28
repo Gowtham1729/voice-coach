@@ -5,15 +5,18 @@ import VoiceCoachSession
 struct PlayButton: View {
   @Environment(AppState.self) private var app
   let clip: SoundClip
-  /// What starting it is called. A list of takes says "Preview".
-  var verb = "Play"
 
   var body: some View {
     let isPlaying = app.player.isPlaying(clip)
     Button {
       app.player.toggle(clip)
     } label: {
-      PlaySymbol(name: isPlaying ? "pause.fill" : "play.fill")
+      Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+        .font(.system(size: 16, weight: .semibold))
+        .foregroundStyle(isPlaying ? .white : Studio.accent)
+        .frame(width: 44, height: 44)
+        .background(isPlaying ? Phone.brand : Phone.soft, in: Circle())
+        .contentShape(Circle())
     }
     .buttonStyle(.plain)
     .accessibilityLabel("\(action(isPlaying)) \(clip.isReference ? "reference" : clip.name)")
@@ -21,96 +24,39 @@ struct PlayButton: View {
 
   private func action(_ isPlaying: Bool) -> String {
     if isPlaying { return "Pause" }
-    guard app.player.isActive(clip), app.player.time > 0 else { return verb }
+    guard app.player.isActive(clip), app.player.time > 0 else { return "Play" }
     return clip.isAtEnd(app.player.time) ? "Replay" : "Resume"
   }
 }
 
-/// The round pale button of every row that plays.
-struct PlaySymbol: View {
-  let name: String
-
-  var body: some View {
-    Image(systemName: name)
-      .font(.system(size: 14, weight: .semibold))
-      .foregroundStyle(Studio.accent)
-      .frame(width: 36, height: 36)
-      .background(Phone.soft, in: Circle())
-      .frame(width: 44, height: 44)
-      .contentShape(Rectangle())
-  }
-}
-
-/// One recording: play, name, time, a waveform to seek in, and a larger player.
-struct PlayerRow: View {
+/// One voice of a recording's details: play, name, length and a waveform to seek in.
+struct TrackRow: View {
   @Environment(AppState.self) private var app
-  @Environment(\.dynamicTypeSize) private var size
   let clip: SoundClip
 
   var body: some View {
-    let isMissing = !clip.isAvailable
-    ViewThatFits(in: .horizontal) {
-      if !size.isAccessibilitySize {
-        HStack(spacing: 8) {
-          PlayButton(clip: clip).disabled(isMissing)
-          title(isMissing: isMissing)
-          SeekableWave(clip: clip).frame(minWidth: 72).disabled(isMissing)
-          tools(isMissing)
-        }
-      }
+    HStack(spacing: 12) {
+      PlayButton(clip: clip).disabled(!clip.isAvailable)
       VStack(alignment: .leading, spacing: 0) {
-        ViewThatFits(in: .horizontal) {
-          HStack {
-            PlayButton(clip: clip).disabled(isMissing)
-            title(isMissing: isMissing)
-            Spacer(minLength: 0)
-            tools(isMissing)
-          }
-          VStack(alignment: .leading) {
-            HStack {
-              PlayButton(clip: clip).disabled(isMissing)
-              title(isMissing: isMissing)
-            }
-            tools(isMissing)
-          }
+        Spread {
+          Text(clip.name).fontWeight(.medium)
+          Spacer(minLength: 0)
+          Text(
+            clip.isAvailable
+              ? app.player.progressText(clip) ?? Phone.clock(clip.duration) : "Audio is missing"
+          )
+          .font(.subheadline.monospacedDigit()).foregroundStyle(Studio.secondary)
         }
-        if !isMissing { SeekableWave(clip: clip) }
+        if clip.isAvailable { SeekableWave(clip: clip) }
       }
     }
-    .frame(minHeight: 54)
   }
+}
 
-  @ViewBuilder
-  private func tools(_ isMissing: Bool) -> some View {
-    if clip.isReference { SpeedMenu().disabled(isMissing) }
-    expandButton.disabled(isMissing)
-  }
-
-  private func title(isMissing: Bool) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(clip.name).fontWeight(.medium).lineLimit(1)
-      if isMissing {
-        Text("Audio is missing").font(.subheadline).foregroundStyle(Studio.secondary)
-      } else {
-        ClipTime(clip: clip)
-      }
-    }
-    .fixedSize(horizontal: !size.isAccessibilitySize, vertical: false)
-  }
-
-  private var expandButton: some View {
-    Button {
-      app.player.open(clip)
-      app.path.append(.playback(clip.id))
-    } label: {
-      Image(systemName: "arrow.up.left.and.arrow.down.right")
-        .font(.system(size: 15, weight: .medium))
-        .foregroundStyle(Studio.accent)
-        .frame(width: 44, height: 44)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel("Open \(clip.isReference ? "reference" : clip.name) in Playback")
+extension SoundPlayer {
+  /// "0:00.9 / 0:02.1" while a clip plays or is paused.
+  func progressText(_ clip: SoundClip) -> String? {
+    isActive(clip) ? "\(Phone.clock(time)) / \(Phone.clock(clip.duration))" : nil
   }
 }
 
@@ -141,13 +87,9 @@ struct ClipTime: View {
 struct SeekableWave: View {
   @Environment(AppState.self) private var app
   let clip: SoundClip
-  var barWidth: CGFloat = 2
-  var spacing: CGFloat = 1.5
-  var onSeek: ((Double) -> Void)?
+  var height: CGFloat = 28
 
-  private func seek(_ seconds: Double) {
-    if let onSeek { onSeek(seconds) } else { app.player.seek(clip, to: seconds) }
-  }
+  private func seek(_ seconds: Double) { app.player.seek(clip, to: seconds) }
 
   var body: some View {
     let isActive = app.player.isActive(clip)
@@ -155,10 +97,9 @@ struct SeekableWave: View {
     WaveBars(
       levels: app.levels(clip.id),
       color: clip.isReference ? Phone.reference : Studio.accent,
-      progress: isActive && clip.duration > 0 ? time / clip.duration : nil,
-      barWidth: barWidth, spacing: spacing
+      progress: isActive && clip.duration > 0 ? time / clip.duration : nil
     )
-    .frame(height: 28)
+    .frame(height: height)
     // Easier to touch than it looks.
     .padding(.vertical, 8)
     .modifier(TimeDrag(duration: clip.duration) { seek($0) })
@@ -171,20 +112,17 @@ struct SeekableWave: View {
   }
 }
 
-/// Applies to the reference on its own. Pairs, words and lead-ins always play at 1×.
+/// Applies to the reference on its own. Single words always play at 1×.
 struct SpeedMenu: View {
   @Environment(AppState.self) private var app
-  static let speeds: [Float] = [0.5, 0.75, 1, 1.25]
 
   var body: some View {
-    @Bindable var player = app.player
+    let speed = SpeedPicker.name(app.player.referenceRate)
     Menu {
-      Picker("Reference speed", selection: $player.referenceRate) {
-        ForEach(Self.speeds, id: \.self) { Text(Self.name($0)).tag($0) }
-      }
+      SpeedPicker()
     } label: {
       HStack(spacing: 3) {
-        Text(Self.name(player.referenceRate)).fontWeight(.medium)
+        Text(speed).fontWeight(.medium)
         Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
       }
       .foregroundStyle(Studio.accent)
@@ -192,7 +130,19 @@ struct SpeedMenu: View {
       .contentShape(Rectangle())
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-    .accessibilityLabel("Reference speed, \(Self.name(player.referenceRate))")
+    .accessibilityLabel("Reference speed, \(speed)")
+  }
+}
+
+struct SpeedPicker: View {
+  @Environment(AppState.self) private var app
+  private static let speeds: [Float] = [0.5, 0.75, 1, 1.25]
+
+  var body: some View {
+    @Bindable var player = app.player
+    Picker("Reference speed", selection: $player.referenceRate) {
+      ForEach(Self.speeds, id: \.self) { Text(Self.name($0)).tag($0) }
+    }
   }
 
   static func name(_ speed: Float) -> String {
@@ -200,37 +150,22 @@ struct SpeedMenu: View {
   }
 }
 
-/// Plays named sounds in order. The same button stops them.
+/// Plays one part of a clip, or the same word in two of them. The same button stops them.
 struct SequenceButton: View {
   @Environment(AppState.self) private var app
   let title: String
-  /// What will be heard, in order, for people who can't see the arrow caption.
+  /// Names what will be heard, in order.
   var spokenTitle: String?
-  var caption: String?
   let id: String
   let items: [SoundItem]
   var onStart: (() -> Void)?
-  var symbol = "play.fill"
 
   var body: some View {
     let isPlaying = app.player.isPlaying(label: id)
-    Button {
+    TextButton(title: isPlaying ? "Stop" : title, symbol: isPlaying ? "stop.fill" : "ear") {
       if !isPlaying { onStart?() }
       app.player.toggle(items, label: id)
-    } label: {
-      VStack(alignment: .leading, spacing: 2) {
-        Label(isPlaying ? "Stop" : title, systemImage: isPlaying ? "stop.fill" : symbol)
-          .fontWeight(.medium)
-          .foregroundStyle(Studio.accent)
-        if let caption {
-          Text(caption).font(.footnote).foregroundStyle(Studio.secondary)
-        }
-      }
-      .multilineTextAlignment(.leading)
-      .frame(minHeight: 44)
-      .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
     .accessibilityLabel(isPlaying ? "Stop playback" : spokenTitle ?? title)
     .disabled(!items.allSatisfy { $0.clip.isAvailable })
   }

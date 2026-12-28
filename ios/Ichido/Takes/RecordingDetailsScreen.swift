@@ -2,8 +2,9 @@ import SwiftUI
 import VoiceCoachCore
 import VoiceCoachSession
 
-/// One take on its own. Looking at it never changes which take Practice uses.
-struct TakeDetailsScreen: View {
+/// One recording: its sound next to the reference, one useful thing about it, its words and its
+/// numbers. Everything opened from here stays with this recording.
+struct RecordingDetailsScreen: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
   let id: UUID
@@ -15,7 +16,13 @@ struct TakeDetailsScreen: View {
     if let session = app.session, let take = session.takes.first(where: { $0.id == id }) {
       let clip = SoundClip(take: take, in: session)
       CardPage {
-        PlayerRow(clip: clip).card(padding: 6)
+        tracks(clip, session)
+        if session.isPartial(id) {
+          NoticeCard(
+            symbol: "info.circle", title: nil,
+            text: "This recording stopped early, so it isn’t compared.")
+        }
+        InsightCard(take: take, session: session)
         TranscriptCard(title: "Transcript", recording: take, session: session)
         TakePlots(recording: take, plot: $plot).card()
         VStack(spacing: 0) {
@@ -23,29 +30,59 @@ struct TakeDetailsScreen: View {
             app.path.append(.measurements(id))
           }
           Divider()
-          LinkRow(title: "Share…", symbol: "square.and.arrow.up", showsChevron: false) {
-            shares = true
-          }
+          LinkRow(title: "Share…", symbol: "square.and.arrow.up") { shares = true }
         }
-        .card()
+        .card(padding: 12)
       }
       .navigationTitle("\(clip.name) details")
       .toolbar {
-        ToolbarItem(placement: .topBarTrailing) {
-          Menu("More", systemImage: "ellipsis") {
-            if !session.isPartial(id), app.take?.id != id {
-              Button("Use \(clip.name) in Practice", systemImage: "checkmark") { app.use(take) }
-            }
-            Button("Share \(clip.name)…", systemImage: "square.and.arrow.up") { shares = true }
-            Button("Delete \(clip.name)…", systemImage: "trash", role: .destructive) {
-              asksDelete = true
-            }
-            .disabled(!model.canModifySession(session.id))
-          }
-        }
+        ToolbarItem(placement: .topBarTrailing) { menu(take, clip, session) }
       }
       .sheet(isPresented: $shares) { ShareTakeSheet(take: take, session: session, plot: plot) }
       .deleteTakeQuestion(isPresented: $asksDelete, take: take, session: session)
+    }
+  }
+
+  private func tracks(_ clip: SoundClip, _ session: CoachingSession) -> some View {
+    VStack(spacing: 10) {
+      if let reference = session.mimicReference {
+        TrackRow(clip: SoundClip(reference: reference))
+        Divider()
+      }
+      TrackRow(clip: clip)
+      if app.comparisonData(for: id) != nil {
+        SoftButton(title: "Compare", symbol: "waveform") {
+          app.path.append(.compare(id, word: suggestedWord))
+        }
+      }
+    }
+    .card()
+  }
+
+  private var suggestedWord: Int? {
+    guard let take = app.recording(id), case .suggestion(let suggestion) = app.insight(for: take)
+    else { return nil }
+    return suggestion.target.referenceWordIndex
+  }
+
+  private func menu(
+    _ take: PracticeSession, _ clip: SoundClip, _ session: CoachingSession
+  ) -> some View {
+    Menu("More", systemImage: "ellipsis") {
+      Button("Share…", systemImage: "square.and.arrow.up") { shares = true }
+      Button("Full player", systemImage: "waveform") { app.openPlayback(clip) }
+        .disabled(!clip.isAvailable)
+      // Choosing a phrase shows the words, so this waits until they are shown again.
+      if !session.hidesWords {
+        Button("Use as reference…", systemImage: "quote.bubble") {
+          app.player.stop()
+          model.useAsMimicReference(take)
+        }
+        .disabled(!model.canRecordTake || !clip.isAvailable)
+      }
+      Button("Delete recording…", systemImage: "trash", role: .destructive) { asksDelete = true }
+        .tint(Phone.recordText)
+        .disabled(!model.canModifySession(session.id))
     }
   }
 }
@@ -129,6 +166,20 @@ struct TranscriptCard: View {
           .accessibilityLabel("Transcribe \(title) again")
       }
     }
+  }
+}
+
+/// The words of the reference, which can be long, copied or recognized wrongly.
+struct ReferenceTranscriptScreen: View {
+  @Environment(AppState.self) private var app
+
+  var body: some View {
+    CardPage {
+      if let session = app.session, let reference = session.mimicReference {
+        TranscriptCard(title: "Reference", recording: reference.take, session: session)
+      }
+    }
+    .navigationTitle("Transcript")
   }
 }
 

@@ -7,23 +7,19 @@ struct LibraryScreen: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
   @AppStorage(LibraryWords.key) private var hidesWords = false
-  @AppStorage(AutoTitlePreference.storageKey) private var namesPractices = false
+  @AppStorage(LineDraft.key) private var line = ""
   @State private var confirmsShowWords = false
   @State private var query = ""
   @State private var filter = PracticeListFilter.all
   @State private var renaming: CoachingSession?
   @State private var deleting: CoachingSession?
   @State private var recoveryFailed = false
+  @State private var importing: ImportSource?
 
   var body: some View {
     let practices = model.libraryPractices(
       filter: filter, query: query, hidesWords: hidesWords)
     StudioList {
-      if !model.libraryLoadFailed,
-        !model.sessions.isEmpty || !app.recorder.drafts.isEmpty || hidesWords || namesPractices
-      {
-        Section { searchRow }
-      }
       if model.store.lastLoadSkippedTakeCount > 0 {
         Section {
           Label(
@@ -34,6 +30,7 @@ struct LibraryScreen: View {
         }
       }
       unsaved
+      unfinished
       if practices.isEmpty {
         empty
       } else {
@@ -48,20 +45,17 @@ struct LibraryScreen: View {
     }
     .navigationTitle("Library")
     .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
-        Button("Settings", systemImage: "gearshape") { app.path.append(.settings) }
-      }
+      ToolbarItem(placement: .topBarTrailing) { more }
     }
+    .searchable(
+      text: $query, placement: .navigationBarDrawer(displayMode: .automatic),
+      prompt: "Search practices"
+    )
+    .clipImporter($importing)
     .bottomAction {
       VStack(spacing: 8) {
         if let id = app.archivedID { ArchiveUndo(id: id).id(id) }
-        Button {
-          app.path.append(.newPractice)
-        } label: {
-          Label("New practice", systemImage: "plus").fontWeight(.semibold)
-            .frame(maxWidth: .infinity)
-        }
-        .mainAction()
+        LibraryDock()
       }
     }
     .alert("Show words in Library?", isPresented: $confirmsShowWords) {
@@ -75,52 +69,53 @@ struct LibraryScreen: View {
     .modifier(PracticeQuestions(renaming: $renaming, deleting: $deleting))
   }
 
-  // MARK: - Finding
+  // MARK: - More
 
-  private var searchRow: some View {
-    HStack(spacing: 12) {
-      Image(systemName: "magnifyingglass").foregroundStyle(Studio.secondary)
-        .accessibilityHidden(true)
-      TextField("Search practices", text: $query)
-        .submitLabel(.search)
-        .autocorrectionDisabled()
-      if !query.isEmpty {
-        Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
-          .labelStyle(.iconOnly).foregroundStyle(Studio.secondary)
-          .frame(minWidth: 44, minHeight: 44)
+  private var more: some View {
+    Menu("More", systemImage: "ellipsis") {
+      Group {
+        Button("From Files…", systemImage: "folder") { importing = .files }
+        Button("From Photos…", systemImage: "photo") { importing = .photos }
       }
-      Menu {
-        Picker("Show", selection: $filter) {
-          ForEach(PracticeListFilter.allCases) { filter in
-            Label(filter.title, systemImage: filter.symbol).tag(filter)
-          }
-        }
-        if hidesWords || namesPractices {
-          Divider()
-          if hidesWords {
-            Button("Show words in Library…", systemImage: "eye") { confirmsShowWords = true }
-          }
-          if namesPractices {
-            Button("Stop naming practices from transcripts", systemImage: "text.badge.minus") {
-              namesPractices = false
+      .disabled(!model.canRecordTake || model.libraryLoadFailed)
+      if filter != .all || model.sessions.contains(where: { $0.isMimic || $0.archived }) {
+        Menu(filter.title, systemImage: "line.3.horizontal.decrease") {
+          Picker("Show", selection: $filter) {
+            ForEach(PracticeListFilter.allCases) { filter in
+              Label(filter.title, systemImage: filter.symbol).tag(filter)
             }
           }
         }
-      } label: {
-        Label(
-          filter == .all ? "Filter" : filter.title,
-          systemImage: filter == .all
-            ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
-        )
-        .fontWeight(.medium)
-        .lineLimit(1).minimumScaleFactor(0.6)
-        .frame(minHeight: 44)
       }
-      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-      .accessibilityLabel("Filter, \(filter.title)")
+      if hidesWords {
+        Button("Show words…", systemImage: "eye") { confirmsShowWords = true }
+      }
+      Button("Settings", systemImage: "gearshape") { app.path.append(.settings) }
     }
-    .buttonStyle(.plain)
-    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+  }
+
+  // MARK: - Not finished
+
+  /// Clips and a line that were left. Neither says anything about the words in it.
+  @ViewBuilder
+  private var unfinished: some View {
+    let hasLine = !LineDraft(line).text.isEmpty
+    if !model.libraryLoadFailed, hasLine || !model.workingClips.isEmpty {
+      Section {
+        ForEach(model.workingClips) { clip in
+          LinkRow(title: "Continue clipping", detail: clip.detail, symbol: "scissors") {
+            app.path.append(.resumeClip(clip.id))
+          }
+        }
+        if hasLine {
+          LinkRow(title: "Continue writing", detail: "Your line", symbol: "square.and.pencil") {
+            app.path.append(.writeLine)
+          }
+        }
+      } header: {
+        Eyebrow("Not finished")
+      }
+    }
   }
 
   @ViewBuilder
@@ -202,21 +197,20 @@ struct LibraryScreen: View {
   }
 
   private func detail(_ session: CoachingSession, day: LibraryDay) -> String {
-    let time =
+    // The heading already says today or yesterday.
+    let date =
       day == .today || day == .yesterday
-      ? session.updatedAt.formatted(date: .omitted, time: .shortened)
-      : session.updatedAt.formatted(.dateTime.day().month(.abbreviated))
-    let takes =
+      ? nil : session.updatedAt.formatted(.dateTime.day().month(.abbreviated))
+    let recordings: String? =
       switch session.takeCount {
-      case 0: "Ready to record"
+      case 0: nil
       case 1: "1 recording"
       default: "\(session.takeCount) recordings"
       }
-    let kind =
-      session.hidesWords
-      ? "Words hidden"
-      : session.isMimic ? "Reference" : session.prompt.isEmpty ? "Free speech" : "Written line"
-    return "\(time) · \(takes) · \(kind)"
+    return [
+      date, session.isSample ? "Sample" : nil, recordings,
+      session.isMimic ? "With reference" : nil, session.hidesWords ? "Words hidden" : nil,
+    ].compactMap { $0 }.joined(separator: " · ")
   }
 
   // MARK: - Nothing to show
@@ -237,18 +231,21 @@ struct LibraryScreen: View {
         filter == .archived ? "Nothing archived" : "No practices with a reference",
         filter == .archived
           ? "Archive a practice to hide it without deleting it."
-          : "Start one from a clip you want to sound like."
+          : "Import a clip you want to sound like."
       ) { TextButton(title: "Reset filter") { filter = .all } }
     } else if app.recorder.needsRecoveryRetry {
       EmptyView()
-    } else if model.sessions.isEmpty, !hidesWords, app.recorder.drafts.isEmpty {
-      firstPractice
-    } else if app.recorder.drafts.isEmpty {
-      message("No practices here", "Tap New practice to start one.") {
+    } else if app.recorder.drafts.isEmpty, model.workingClips.isEmpty {
+      ContentUnavailableView {
+        Label("No practices", systemImage: "waveform")
+      } description: {
+        Text("Import a clip from the More menu.")
+      } actions: {
         if model.sessions.contains(where: \.archived) {
           TextButton(title: "Show archived") { filter = .archived }
         }
       }
+      .listRowBackground(Color.clear)
     }
   }
 
@@ -265,40 +262,43 @@ struct LibraryScreen: View {
       .padding(.vertical, 8)
     }
   }
+}
 
-  /// Explains a reference and a take with the sentence it opens.
-  private var firstPractice: some View {
-    Section {
-      VStack(alignment: .leading, spacing: 14) {
-        Label {
-          Text("Your first practice").font(.title3.weight(.semibold))
-        } icon: {
-          Image(systemName: "waveform").font(.title2).foregroundStyle(Studio.accent)
+/// Two ways to start, and what each one turns on.
+private struct LibraryDock: View {
+  @Environment(AppState.self) private var app
+  @EnvironmentObject private var model: AppModel
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    let layout =
+      size.isAccessibilitySize
+      ? AnyLayout(VStackLayout(spacing: 12))
+      : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+    let hasAppAudio = DeviceAudio.isAvailable
+    layout {
+      if hasAppAudio {
+        choice(cue: "Screen sharing · Mic off") {
+          DockButton(
+            title: "App audio…", symbol: "speaker.wave.2", style: .outlined,
+            action: app.recordAppAudio)
         }
-        Text(
-          "Play the sample sentence, then record yourself. Listen to both and try one change."
-        )
-        .foregroundStyle(Studio.secondary)
-        Divider()
-        Text(SamplePractice.text).font(.title3.weight(.semibold))
-        Text("English · Synthetic voice").font(.subheadline).foregroundStyle(Studio.secondary)
-        Button(action: app.openSample) {
-          HStack(spacing: 10) {
-            if model.isAnalyzing { ProgressView() } else { Image(systemName: "waveform") }
-            Text("Try the sample").fontWeight(.medium)
-          }
-          .foregroundStyle(Studio.accent)
-          .padding(.horizontal, 18)
-          .frame(minHeight: 44)
-          .background(Phone.soft, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(!model.canRecordTake)
       }
-      .padding(.vertical, 8)
-    } footer: {
-      Footnote("Recordings stay on this iPhone.")
+      choice(cue: hasAppAudio ? "Starts your microphone" : "Record starts your microphone.") {
+        DockButton(title: "Record", symbol: "mic", action: app.recordNew)
+      }
     }
+    .disabled(!model.canRecordTake || model.libraryLoadFailed)
+  }
+
+  private func choice<Content: View>(
+    cue: String, @ViewBuilder button: () -> Content
+  ) -> some View {
+    VStack(spacing: 6) {
+      button().accessibilityHint(cue)
+      DockCue(cue).accessibilityHidden(true)
+    }
+    .frame(maxWidth: .infinity)
   }
 }
 

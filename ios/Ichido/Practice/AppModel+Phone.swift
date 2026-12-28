@@ -4,12 +4,6 @@ import VoiceCoachSession
 
 /// What the iPhone screens ask of the library. Sound is stopped by the caller.
 extension AppModel {
-  /// The complete take Practice works with. A partial take is never selected by itself.
-  func currentTake(in session: CoachingSession) -> PracticeSession? {
-    let takes = session.completeTakes
-    return takes.first { $0.id == selectedTakeID } ?? takes.last
-  }
-
   func open(_ id: UUID) {
     guard let session = sessions.first(where: { $0.id == id }) else { return }
     selectedSessionID = id
@@ -40,10 +34,6 @@ extension AppModel {
       change(&state)
       session.state = state
     }
-  }
-
-  func setStart(_ start: PracticeStart, for id: UUID) {
-    updateState(id) { $0.start = start }
   }
 
   func setHidesWords(_ hides: Bool, for id: UUID) {

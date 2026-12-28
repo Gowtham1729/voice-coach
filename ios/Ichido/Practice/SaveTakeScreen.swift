@@ -19,16 +19,16 @@ struct SaveTakeScreen: View {
           Phone.warning
         )
         .accessibilityHidden(true)
-        Text(isSafe ? "This recording isn’t saved yet" : "Recording not saved").font(.title2.bold())
+        Text("Recording not saved").font(.title2.bold())
         Text(explanation(hasAudio: hasAudio, isSafe: isSafe)).foregroundStyle(Studio.secondary)
         if let clip = app.unsaved?.clip, clip.id == draft.id, hasAudio {
           Divider()
-          PlayerRow(clip: clip)
+          TrackRow(clip: clip)
         }
       }
       .card()
       if app.session?.takes.isEmpty == false {
-        Text("Your previous recordings are still saved.").foregroundStyle(Studio.secondary)
+        Text("Your earlier recordings are still saved.").foregroundStyle(Studio.secondary)
           .padding(.horizontal, 8)
       }
     }
@@ -36,13 +36,10 @@ struct SaveTakeScreen: View {
     .bottomAction {
       VStack(spacing: 6) {
         if hasAudio {
-          Button {
+          DockButton(title: "Retry saving") {
             app.player.stop()
             Task { await recorder.retry(draft) }
-          } label: {
-            Text("Retry saving").fontWeight(.semibold).frame(maxWidth: .infinity)
           }
-          .mainAction()
           .disabled(!model.canRecordTake)
         } else {
           Button("Try opening again") {
@@ -58,7 +55,7 @@ struct SaveTakeScreen: View {
             Text("Try again later. Discarding deletes this recording.")
           }
         }
-        TextButton(title: "Discard recording…", role: .destructive) { confirmsDiscard = true }
+        TextButton(title: "Discard draft…", role: .destructive) { confirmsDiscard = true }
       }
     }
     .alert("Discard this recording?", isPresented: $confirmsDiscard) {
@@ -85,11 +82,10 @@ struct SaveTakeScreen: View {
       return "The recording couldn’t be opened. Try again before discarding it."
     }
     guard isSafe else { return "Leaving now may lose this recording." }
-    let state =
-      app.recorder.retriedDraftID == draft.id
-      ? "Still not saved. The draft is on this iPhone." : "There’s a draft on this iPhone."
-    return Self.isStorageLow
-      ? "\(state) Free up space, then tap Retry saving." : "\(state) Tap Retry saving."
+    let state = "Your draft is on this iPhone."
+    let again = app.recorder.retriedDraftID == draft.id ? "Still not saved. " : ""
+    return again
+      + (Self.isStorageLow ? "\(state) Free up space, then try again." : "\(state) Try again.")
   }
 
   private static var isStorageLow: Bool {

@@ -145,7 +145,7 @@ extension AppModel {
           selectedTakeID = nil
           destination = .mimics
         }
-        cancelMimicPreparation()
+        finishClip(savedIn: prepared.map(\.id))
         toastMessage =
           prepared.count == 1
           ? "Practice created" : "\(prepared.count) practices created"
