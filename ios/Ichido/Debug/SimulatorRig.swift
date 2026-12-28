@@ -22,6 +22,7 @@
         dependencies: AppDependencies(
           recorder: RigMicrophone(folder: folder, words: words),
           systemAudioCapture: RigAppAudio(source: folder.appendingPathComponent("app-audio.wav")),
+          captureStatus: live.captureStatus,
           sessionStore: live.sessionStore, sessionChatResponder: live.sessionChatResponder,
           transcribe: { url, _, _ in try words.outcome(for: url) },
           soundComparison: live.soundComparison))

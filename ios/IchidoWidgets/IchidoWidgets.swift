@@ -6,6 +6,7 @@ import WidgetKit
 @main
 struct IchidoWidgets: WidgetBundle {
   var body: some Widget {
+    CaptureActivityWidget()
     if #available(iOS 27, *) { RecordAudioControl() }
   }
 }

@@ -115,6 +115,7 @@ final class AppModel: ObservableObject {
 
   let recorder: any AudioRecording
   let systemAudioCapture: any SystemAudioCapturing
+  let captureStatus: any CaptureStatusShowing
   let store: any SessionStoring
   let transcribe:
     @Sendable (URL, TranscriptionEnginePreference, Locale?) async throws -> TranscriptionOutcome
@@ -182,6 +183,7 @@ final class AppModel: ObservableObject {
       let dependencies = try dependencies ?? AppDependencies.live(storageRoot: storageRoot ?? qaRoot)
       recorder = dependencies.recorder
       systemAudioCapture = dependencies.systemAudioCapture
+      captureStatus = dependencies.captureStatus
       store = dependencies.sessionStore
       transcribe = dependencies.transcribe
       #if os(iOS)
@@ -215,6 +217,7 @@ final class AppModel: ObservableObject {
         self.finishMimicReferenceCapture()
       }
     }
+    systemAudioCapture.onCaptureProgress = { [weak self] in self?.tickMimicReferenceCapture() }
 
     refreshTranscriptionSetupStatus()
     refreshSystemTranscriptionStatus()

@@ -52,6 +52,7 @@ extension AppModel {
         self.mimicReferenceCaptureLevel = -80
         self.isCapturingMimicReference = true
         self.startMimicReferenceCaptureTimer()
+        self.captureStatus.begin(id) { [weak self] in self?.stopCapture(id) }
       case .failure(let error):
         self.removeStagedClip(at: staged)
         self.mimicReferenceCaptureURL = nil
@@ -65,6 +66,13 @@ extension AppModel {
     }
   }
 
+  /// Ends this recording and keeps its sound. Does nothing once it ended, so a second tap or an old
+  /// button can't start or end another one.
+  func stopCapture(_ id: UUID?) {
+    guard isCapturingMimicReference, id == mimicPreparationID else { return }
+    finishMimicReferenceCapture()
+  }
+
   func finishMimicReferenceCapture() {
     let elapsedCapture = systemAudioCapture.capturedDuration ?? mimicReferenceCaptureElapsed
     let heardAudio = systemAudioCapture.heardAudio
@@ -72,6 +80,7 @@ extension AppModel {
     let id = mimicPreparationID
 
     systemAudioCapture.stop()
+    captureStatus.end()
     stopMimicReferenceCaptureTimer()
     isCapturingMimicReference = false
     mimicReferenceCaptureURL = nil
@@ -138,6 +147,7 @@ extension AppModel {
       systemAudioCapture.capturedDuration
       ?? Date().timeIntervalSince(mimicReferenceCaptureStartedAt ?? Date())
     mimicReferenceCaptureLevel = Double(systemAudioCapture.peakLevel())
+    captureStatus.update(recorded: mimicReferenceCaptureElapsed)
     if mimicReferenceCaptureElapsed >= 90 { finishMimicReferenceCapture() }
   }
 

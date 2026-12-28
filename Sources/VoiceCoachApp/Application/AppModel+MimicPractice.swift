@@ -75,6 +75,7 @@ extension AppModel {
       // A capture still waiting on the system permission dialog returns to idle now.
       // Its late completion no longer matches `mimicPreparationID` and tears itself down.
       if !isCapturingMimicReference { isRequestingPermission = false }
+      captureStatus.end()
       stopMimicReferenceCaptureTimer()
       removeStagedClip(at: url)
       isCapturingMimicReference = false

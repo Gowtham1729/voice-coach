@@ -59,7 +59,7 @@ struct DeviceAudioScreen: View {
         DockCue("Sharing screen · Microphone off")
         if hasSound {
           DockButton(title: "Stop", symbol: "stop.fill", style: .stop) {
-            model.captureMimicReferencePressed()
+            model.stopCapture(model.mimicPreparationID)
           }
         } else {
           DockButton(title: "Cancel", style: .soft, action: model.cancelMimicPreparation)
