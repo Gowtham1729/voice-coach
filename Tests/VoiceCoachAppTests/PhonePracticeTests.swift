@@ -445,6 +445,15 @@
   @Suite("iPhone screens")
   @MainActor
   struct PhoneScreenTests {
+    @Test("Two dock buttons share the width, give the first more, or stack before any words are cut")
+    func dockWidths() {
+      #expect(DockPair.widths(120, 100, in: 312) == [150, 150])
+      #expect(DockPair.widths(180, 100, in: 312) == [180, 120])
+      #expect(DockPair.widths(100, 180, in: 312) == [120, 180])
+      #expect(DockPair.widths(180, 120, in: 312) == [180, 120])
+      #expect(DockPair.widths(181, 120, in: 312) == nil)
+    }
+
     @Test("A view that reads the practice through AppState hears about every model change")
     func modelChanges() throws {
       let phone = try PhoneFixture()
@@ -1377,6 +1386,8 @@
   final class FailingStore: SessionStoring {
     private let store: SessionStore
     var fails = false
+    /// Called right before the library is written and right after, like an app that is ended there.
+    var onSave: ((_ isCommitted: Bool) -> Void)?
 
     init(_ store: SessionStore) { self.store = store }
 
@@ -1385,7 +1396,9 @@
     func load() throws -> [CoachingSession] { try store.load() }
     func save(_ sessions: [CoachingSession], analysisTakeIDs: Set<UUID>?) throws {
       if fails { throw CocoaError(.fileWriteOutOfSpace) }
+      onSave?(false)
       try store.save(sessions, analysisTakeIDs: analysisTakeIDs)
+      onSave?(true)
     }
     func recordingURL(sessionID: UUID, takeID: UUID) throws -> URL {
       try store.recordingURL(sessionID: sessionID, takeID: takeID)

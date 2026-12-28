@@ -83,6 +83,8 @@ extension AppModel {
           currentPhrase = excerpt.name
           let sessionID = UUID()
           stagedIDs.append(sessionID)
+          let referenceID = UUID()
+          try noteClipIsBeingSaved(as: sessionID, reference: referenceID, at: draft.url)
           let url = try store.referenceURL(sessionID: sessionID)
           let acoustic = try await preparePracticeClip(
             draft.url, url, excerpt.start, excerpt.end)
@@ -97,7 +99,7 @@ extension AppModel {
           }
           try Task.checkCancellation()
           let reference = PracticeSession(
-            audioURL: url, source: draft.source, result: acoustic,
+            id: referenceID, audioURL: url, source: draft.source, result: acoustic,
             transcription: transcription,
             words: transcription.map {
               WordAcousticAnalyzer().analyze(transcription: $0, result: acoustic)
@@ -145,7 +147,7 @@ extension AppModel {
           selectedTakeID = nil
           destination = .mimics
         }
-        finishClip(savedIn: prepared.map(\.id))
+        finishClip()
         toastMessage =
           prepared.count == 1
           ? "Practice created" : "\(prepared.count) practices created"

@@ -2,18 +2,13 @@ import Foundation
 import VoiceCoachCore
 import VoiceCoachSession
 
-/// The iPhone's side of choosing phrases: the full clip stays until the person finishes with it,
-/// or 24 hours after they left it.
+/// The iPhone's side of choosing a phrase: the full clip stays until a practice is saved from it,
+/// the person deletes it, or 24 hours after they left it.
 extension AppModel {
   var clipStore: WorkingClips { WorkingClips(storageRoot: storageLocation) }
 
   /// The clip on screen in Choose a phrase.
   var openClip: WorkingClip? { workingClips.first { $0.id == openClipID } }
-
-  /// The clip a practice was cut from, while it is still here.
-  func workingClip(of practice: UUID) -> WorkingClip? {
-    workingClips.last { $0.practiceIDs.contains(practice) }
-  }
 
   // MARK: - Hooks for the shared code
 
@@ -61,17 +56,39 @@ extension AppModel {
     updateClip(id) { $0.transcription = transcription }
   }
 
-  /// The phrase is in the library. The full clip stays for another one.
-  func finishClip(savedIn practices: [UUID]) {
-    if let id = mimicDraft.flatMap({ clipStore.id(of: $0.url) }) {
-      updateClip(id) {
-        $0.practiceIDs += practices
-        $0.lastUsed = Date()
-      }
-      mimicDraft = nil
-    }
-    openClipID = nil
+  /// Fails when it can't be written down, so nothing is saved that a crash would leave unexplained.
+  func noteClipIsBeingSaved(as practice: UUID, reference: UUID, at url: URL) throws {
+    guard let id = clipStore.id(of: url),
+      let index = workingClips.firstIndex(where: { $0.id == id })
+    else { return }
+    var clip = workingClips[index]
+    clip.pending =
+      (clip.pending ?? []) + [PendingPractice(id: practice, referenceID: reference)]
+    try clipStore.write(clip)
+    workingClips[index] = clip
+  }
+
+  /// The practice is in the library with its own copy of the phrase, so the full clip goes.
+  func finishClip() {
+    guard let draft = mimicDraft,
+      let clip = workingClips.first(where: { $0.id == clipStore.id(of: draft.url) })
+    else { return cancelMimicPreparation() }
+    // Cancelling deletes the clip of an open draft, and this one has to be marked first.
+    mimicDraft = nil
     cancelMimicPreparation()
+    removeFinished(clip)
+  }
+
+  /// Marked first. If deleting fails, the mark keeps the clip from being offered again, even after
+  /// its practice was deleted, and it is tried again later.
+  private func removeFinished(_ clip: WorkingClip) {
+    if clip.isFinished != true {
+      var clip = clip
+      clip.isFinished = true
+      try? clipStore.write(clip)
+    }
+    clipStore.remove(clip.id)
+    forgetClip(clip.id)
   }
 
   /// The record on disk is best effort. Without it, `lastUsed` still dates the clip.
@@ -81,7 +98,59 @@ extension AppModel {
     try? clipStore.write(workingClips[index])
   }
 
-  // MARK: - Leaving, returning and finishing
+  // MARK: - After a launch
+
+  /// Call only once the library was read. Offers every clip that isn't saved yet.
+  func recoverClips() {
+    let finished = Set(clipStore.records().filter(settle).map(\.id))
+    workingClips = clipStore.recover().filter { !finished.contains($0.id) }
+  }
+
+  /// Compares a clip with the library: deletes it when its practice is there, or clears what a
+  /// cut-off save left behind. True when the person is done with it, even if it can't be deleted.
+  private func settle(_ clip: WorkingClip) -> Bool {
+    let pending = clip.pending ?? []
+    let practices = Set(clip.practiceIDs + pending.map(\.id))
+    let saved = sessions.filter { practices.contains($0.id) }
+    // Without its reference, a practice still needs the clip.
+    guard saved.allSatisfy(\.hasReferenceSound) else { return false }
+    // An unreadable practice is missing from `sessions` too.
+    let readEverything = store.lastLoadSkippedTakeCount == 0
+    if !saved.isEmpty || clip.isFinished == true {
+      if !saved.isEmpty || readEverything { removeFinished(clip) }
+      return true
+    }
+    if readEverything, !pending.isEmpty { discardExcerpts(pending, of: clip) }
+    return false
+  }
+
+  /// Practices that never reached the library leave only the phrase that was cut for them.
+  private func discardExcerpts(_ pending: [PendingPractice], of clip: WorkingClip) {
+    guard pending.allSatisfy(discardExcerpt) else { return }
+    var clip = clip
+    clip.pending = nil
+    try? clipStore.write(clip)
+  }
+
+  /// True when nothing is left of it. A folder that can't be read, or has anything else in it, may
+  /// hold a recording the index lost, so all of it stays.
+  private func discardExcerpt(_ practice: PendingPractice) -> Bool {
+    let analysis = store.analysisURL(sessionID: practice.id, takeID: practice.referenceID)
+    let own = ["reference.wav", analysis.lastPathComponent]
+    do {
+      let files = try FileManager.default.contentsOfDirectory(
+        atPath: analysis.deletingLastPathComponent().path)
+      guard files.allSatisfy(own.contains) else { return false }
+      try store.deleteSessionData(sessionID: practice.id)
+      return true
+    } catch CocoaError.fileReadNoSuchFile {
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  // MARK: - Leaving and returning
 
   /// Closes Choose a phrase without deleting a clip that can still be used.
   func leaveClip() {
@@ -123,7 +192,8 @@ extension AppModel {
   /// When the app comes back after longer than a clip was promised. Not while a phrase is being
   /// saved from one.
   func clearExpiredClips(now: Date = Date()) {
-    guard practiceClipCreationProgress == nil else { return }
+    guard practiceClipCreationProgress == nil, !libraryLoadFailed else { return }
+    for clip in clipStore.records() where clip.isFinished == true { _ = settle(clip) }
     for clip in workingClips where clip.expires <= now { deleteClip(clip.id) }
   }
 
@@ -138,5 +208,11 @@ extension AppModel {
       presentError(
         title: "Couldn’t delete the clip", message: "It is still on this iPhone. Try again.")
     }
+  }
+}
+
+extension CoachingSession {
+  fileprivate var hasReferenceSound: Bool {
+    mimicReference.map { WorkingClips.hasSound($0.take.audioURL) } ?? false
   }
 }

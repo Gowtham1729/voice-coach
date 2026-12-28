@@ -108,7 +108,6 @@ final class AppState {
     recorder.clearMessages()
     endUndo()
     advisedID = nil
-    if practiceID != nil { model.keepClips() }
     practiceID = nil
     lineRevision = nil
     newPractice = nil

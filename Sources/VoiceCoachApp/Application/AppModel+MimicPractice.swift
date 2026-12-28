@@ -102,7 +102,8 @@ extension AppModel {
     func abandonStagedClip(at url: URL) { removeStagedClip(at: url) }
     func noteClipIsReady(at url: URL) {}
     func noteClipTranscription(_ transcription: TranscriptionResult?, at url: URL) {}
-    func finishClip(savedIn practices: [UUID]) { cancelMimicPreparation() }
+    func noteClipIsBeingSaved(as practice: UUID, reference: UUID, at url: URL) throws {}
+    func finishClip() { cancelMimicPreparation() }
   #endif
 
   func updateMimicStyle(_ style: MimicStyle) {

@@ -1,8 +1,8 @@
 import SwiftUI
 import VoiceCoachCore
 
-/// Asks before the full clip goes. Phrases that were saved from it never go with it.
-private struct FinishClipQuestion: ViewModifier {
+/// Asks before the full clip goes. Nothing in Library goes with it.
+private struct DeleteClipQuestion: ViewModifier {
   @EnvironmentObject private var model: AppModel
   @Binding var clip: WorkingClip?
   let onDelete: () -> Void
@@ -28,7 +28,7 @@ private struct FinishClipQuestion: ViewModifier {
   private func message(_ source: TakeSource) -> String {
     switch source {
     case .systemAudio:
-      "You won’t be able to choose another phrase from this capture. Saved practices and recordings stay in Library."
+      "This is the only copy of the captured audio. Saved practices and recordings stay in Library."
     case .importedAudio, .importedVideo:
       "The original and your saved practices stay unchanged."
     case .recorded: "Your recording and your saved practices stay unchanged."
@@ -37,10 +37,10 @@ private struct FinishClipQuestion: ViewModifier {
 }
 
 extension View {
-  func finishClipQuestion(
+  func deleteClipQuestion(
     _ clip: Binding<WorkingClip?>, onDelete: @escaping () -> Void = {}
   ) -> some View {
-    modifier(FinishClipQuestion(clip: clip, onDelete: onDelete))
+    modifier(DeleteClipQuestion(clip: clip, onDelete: onDelete))
   }
 }
 
@@ -49,7 +49,7 @@ struct ResumeClipScreen: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
   let id: UUID
-  @State private var finishing: WorkingClip?
+  @State private var deleting: WorkingClip?
 
   var body: some View {
     if let clip = model.workingClips.first(where: { $0.id == id }) {
@@ -57,7 +57,7 @@ struct ResumeClipScreen: View {
         ExplainerCard(
           title: "Continue clipping?",
           text:
-            "The full clip stays on this iPhone for 24 hours after interruption. Saved phrases stay in Library."
+            "No practice was saved from this clip yet. The full clip stays on this iPhone for 24 hours."
         )
         DockCue(clip.detail)
       }
@@ -66,10 +66,10 @@ struct ResumeClipScreen: View {
         VStack(spacing: 6) {
           DockButton(title: "Resume clipping") { model.resumeClip(clip) }
             .disabled(!model.canRecordTake)
-          TextButton(title: "Delete full clip…", role: .destructive) { finishing = clip }
+          TextButton(title: "Delete full clip…", role: .destructive) { deleting = clip }
         }
       }
-      .finishClipQuestion($finishing) { app.path = [] }
+      .deleteClipQuestion($deleting) { app.path = [] }
     }
   }
 }

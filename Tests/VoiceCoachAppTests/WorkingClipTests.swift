@@ -59,53 +59,308 @@
       return clip
     }
 
-    @Test("The full clip outlives the first phrase, gives another, and goes only when finished")
-    func anotherPhrase() async throws {
+    private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+    private func saved(_ id: UUID, in phone: PhoneFixture) throws -> CoachingSession {
+      let practice = try #require(phone.model.sessions.first { $0.id == id })
+      let reference = try #require(practice.mimicReference?.take)
+      #expect(exists(reference.audioURL))
+      #expect(exists(phone.store.analysisURL(sessionID: id, takeID: reference.id)))
+      return practice
+    }
+
+    private func folders(_ root: URL) -> Set<String> {
+      let names = try? FileManager.default.contentsOfDirectory(
+        atPath: root.appendingPathComponent("Sessions").path)
+      return Set(names ?? [])
+    }
+
+    @Test("A saved practice is all that is left of its clip, and other clips and audio stay")
+    func saveFinishesTheClip() async throws {
       try await withCapture { phone, app, _ in
+        let other = try await openCapture(phone, app)
+        app.path = []
         let clip = try await openCapture(phone, app)
         #expect(app.path == [.clip])
-        let first = try await createPractice(phone, app)
+        let id = try await createPractice(phone, app)
         #expect(app.path == [.practice] && phone.model.openClip == nil)
-        #expect(phone.model.workingClip(of: first)?.id == clip.id)
+        #expect(phone.model.workingClips.map(\.id) == [other.id])
+        #expect(!exists(phone.model.clipStore.audioURL(clip.id)))
+        #expect(phone.model.clipStore.read(clip.id) == nil)
+        #expect(exists(phone.model.clipStore.audioURL(other.id)))
+        _ = try saved(id, in: phone)
+        _ = try saved(phone.sessionID, in: phone)
 
-        phone.model.resumeClip(try #require(phone.model.workingClip(of: first)))
-        #expect(app.path == [.practice])
-        app.follow(phone.model.destination)
-        #expect(app.path == [.clip] && app.practiceID == nil)
-        try await ready(phone)
-        #expect(app.path == [.clip] && phone.model.openClip?.id == clip.id)
-        let second = try await createPractice(phone, app)
-        #expect(second != first)
-        #expect(phone.model.workingClip(of: second)?.practiceIDs == [first, second])
-
-        phone.model.deleteClip(clip.id)
-        #expect(phone.model.workingClips.isEmpty)
-        let audio = phone.model.clipStore.audioURL(clip.id)
-        #expect(!FileManager.default.fileExists(atPath: audio.path))
-        for id in [first, second] {
-          let practice = try #require(phone.model.sessions.first { $0.id == id })
-          let reference = try #require(practice.mimicReference?.take.audioURL)
-          #expect(FileManager.default.fileExists(atPath: reference.path))
-        }
+        // Neither Back nor deleting the practice brings the clip back.
+        app.path = []
+        app.deletePractice(id)
+        #expect(phone.model.workingClips.map(\.id) == [other.id])
+        #expect(phone.model.sessions.map(\.id) == [phone.sessionID])
+        let relaunched = try PhoneFixture(root: phone.root)
+        #expect(relaunched.model.workingClips.map(\.id) == [other.id])
       }
     }
 
-    @Test("Deleting a practice leaves its clip, and a failed save keeps both the clip and the page")
+    @Test("A failed save keeps the clip and the page, and trying again works")
     func failedSave() async throws {
       try await withCapture { phone, app, _ in
         let clip = try await openCapture(phone, app)
-        phone.store.fails = true
         let draft = try #require(phone.model.mimicDraft)
+        let before = folders(phone.root)
+        phone.store.fails = true
         await phone.model.createPracticeSessions(
           draftID: draft.id,
           selections: [PracticeClipSelection(phraseID: nil, start: 0.2, end: 1.6)])?.value
-        #expect(phone.model.openClip?.id == clip.id && phone.model.mimicDraft != nil)
-        #expect(phone.model.sessions.count == 1)
+        #expect(phone.model.openClip?.id == clip.id && phone.model.mimicDraft?.id == draft.id)
+        #expect(phone.model.errorMessage != nil && app.path == [.clip])
+        #expect(phone.model.sessions.count == 1 && folders(phone.root) == before)
+
         phone.store.fails = false
         let id = try await createPractice(phone, app)
-        app.deletePractice(id)
-        #expect(phone.model.workingClips.map(\.id) == [clip.id])
+        _ = try saved(id, in: phone)
+        #expect(phone.model.workingClips.isEmpty)
       }
+    }
+
+    @Test("Ending the app around the save leaves the practice or the clip, never both or neither")
+    func endedWhileSaving() async throws {
+      try await withCapture { phone, app, _ in
+        let clip = try await openCapture(phone, app)
+        let before = folders(phone.root)
+        var copies: [Bool: URL] = [:]
+        phone.store.onSave = { isCommitted in
+          let copy = phone.root.appendingPathExtension(isCommitted ? "after" : "before")
+          try? FileManager.default.copyItem(at: phone.root, to: copy)
+          copies[isCommitted] = copy
+        }
+        defer { for copy in copies.values { try? FileManager.default.removeItem(at: copy) } }
+        let id = try await createPractice(phone, app)
+        phone.store.onSave = nil
+
+        // The analysis can be written before the index is, so that is left behind too.
+        let uncommitted = try #require(copies[false])
+        let excerpt = uncommitted.appendingPathComponent("Sessions/\(id.uuidString)")
+        #expect(exists(excerpt.appendingPathComponent("reference.wav")))
+        let pending = try #require(
+          WorkingClips(storageRoot: uncommitted).read(clip.id)?.pending?.first)
+        #expect(pending.id == id)
+        try Data("{}".utf8).write(
+          to: excerpt.appendingPathComponent(
+            "take-\(pending.referenceID.uuidString).analysis.json"))
+        let retry = try PhoneFixture(root: uncommitted)
+        #expect(retry.model.sessions.map(\.id) == [phone.sessionID])
+        #expect(retry.model.workingClips.map(\.id) == [clip.id])
+        #expect(retry.model.workingClips.first?.pending == nil)
+        #expect(folders(uncommitted) == before)
+        let retryApp = AppState(model: retry.model, access: retry.access)
+        retry.model.resumeClip(try #require(retry.model.workingClips.first))
+        retryApp.follow(retry.model.destination)
+        try await ready(retry)
+        _ = try saved(try await createPractice(retry, retryApp), in: retry)
+        #expect(retry.model.workingClips.isEmpty)
+
+        let committed = try #require(copies[true])
+        #expect(WorkingClips(storageRoot: committed).read(clip.id)?.pending?.map(\.id) == [id])
+        let relaunched = try PhoneFixture(root: committed)
+        _ = try saved(id, in: relaunched)
+        #expect(relaunched.model.workingClips.isEmpty)
+        #expect(!exists(relaunched.model.clipStore.audioURL(clip.id)))
+      }
+    }
+
+    @Test("A saved clip that can't be deleted is never offered again, and goes at the next try")
+    func delayedCleanup() async throws {
+      try await withCapture { phone, app, _ in
+        let clip = try await openCapture(phone, app)
+        let audio = phone.model.clipStore.audioURL(clip.id)
+        func lock(_ isLocked: Bool) throws {
+          try FileManager.default.setAttributes([.immutable: isLocked], ofItemAtPath: audio.path)
+        }
+        try lock(true)
+        defer { try? lock(false) }
+        let id = try await createPractice(phone, app)
+        #expect(phone.model.errorMessage == nil && exists(audio))
+        #expect(phone.model.workingClips.isEmpty)
+        app.deletePractice(id)
+        let relaunched = try PhoneFixture(root: phone.root)
+        #expect(relaunched.model.workingClips.isEmpty && exists(audio))
+
+        try lock(false)
+        relaunched.model.clearExpiredClips()
+        #expect(!exists(audio))
+      }
+    }
+
+    @Test("A saved clip that can't even be marked is known by its practice at the next launch")
+    func unmarkedCleanup() async throws {
+      try await withCapture { phone, app, _ in
+        let clip = try await openCapture(phone, app)
+        let folder = phone.model.clipStore.audioURL(clip.id).deletingLastPathComponent()
+        func lock(_ isLocked: Bool) throws {
+          for name in ["clip.json", "source.wav"] {
+            try FileManager.default.setAttributes(
+              [.immutable: isLocked], ofItemAtPath: folder.appendingPathComponent(name).path)
+          }
+        }
+        phone.store.onSave = { if $0 { try? lock(true) } }
+        defer { try? lock(false) }
+        let id = try await createPractice(phone, app)
+        #expect(phone.model.clipStore.read(clip.id)?.isFinished == nil)
+        for _ in 0..<2 {
+          let relaunched = try PhoneFixture(root: phone.root)
+          #expect(relaunched.model.workingClips.isEmpty && exists(folder))
+          _ = try saved(id, in: relaunched)
+        }
+        try lock(false)
+        #expect(try PhoneFixture(root: phone.root).model.workingClips.isEmpty)
+        #expect(!exists(folder))
+      }
+    }
+
+    @Test("Only the excerpt of a cut-off save is cleared, never a folder with anything else in it")
+    func foreignFiles() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      let store = phone.model.clipStore
+      for other in ["take-\(UUID().uuidString).wav", "take-\(UUID().uuidString).analysis.json"] {
+        var clip = try write(store)
+        let practice = PendingPractice(id: UUID(), referenceID: UUID())
+        clip.pending = [practice]
+        try store.write(clip)
+        let reference = try phone.store.referenceURL(sessionID: practice.id)
+        let analysis = phone.store.analysisURL(
+          sessionID: practice.id, takeID: practice.referenceID)
+        let foreign = reference.deletingLastPathComponent().appendingPathComponent(other)
+        for file in [reference, analysis, foreign] { try Data("kept".utf8).write(to: file) }
+
+        #expect(try PhoneFixture(root: phone.root).model.workingClips.map(\.id) == [clip.id])
+        for file in [reference, analysis, foreign] { #expect(exists(file)) }
+
+        try FileManager.default.removeItem(at: foreign)
+        #expect(try PhoneFixture(root: phone.root).model.workingClips.map(\.id) == [clip.id])
+        #expect(!exists(reference.deletingLastPathComponent()))
+        #expect(store.read(clip.id)?.pending == nil)
+        store.remove(clip.id)
+      }
+    }
+
+    @Test("An excerpt folder that can't be read is left alone, and a missing one is nothing to do")
+    func unreadableExcerpt() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      let store = phone.model.clipStore
+      var clip = try write(store)
+      let practice = PendingPractice(id: UUID(), referenceID: UUID())
+      clip.pending = [practice]
+      try store.write(clip)
+      let reference = try phone.store.referenceURL(sessionID: practice.id)
+      let folder = reference.deletingLastPathComponent()
+      func allow(_ permissions: Int) throws {
+        try FileManager.default.setAttributes(
+          [.posixPermissions: permissions], ofItemAtPath: folder.path)
+      }
+      // Empty, so only the failed look inside stands between it and being deleted.
+      try allow(0o000)
+      defer { try? allow(0o755) }
+      #expect(try PhoneFixture(root: phone.root).model.workingClips.map(\.id) == [clip.id])
+      #expect(exists(folder) && store.read(clip.id)?.pending == [practice])
+
+      try allow(0o755)
+      try FileManager.default.removeItem(at: folder)
+      #expect(try PhoneFixture(root: phone.root).model.workingClips.map(\.id) == [clip.id])
+      #expect(store.read(clip.id)?.pending == nil)
+    }
+
+    @Test("Clips an earlier version kept after saving go, and unsaved ones from it stay")
+    func earlierVersion() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      let store = phone.model.clipStore
+      var done = try write(store)
+      done.practiceIDs = [phone.sessionID]
+      try store.write(done)
+      let unsaved = try write(store)
+      // Its practice was deleted, so this may be the only copy.
+      var deleted = try write(store)
+      deleted.practiceIDs = [UUID()]
+      try store.write(deleted)
+      for id in [done.id, unsaved.id, deleted.id] {
+        let record = store.audioURL(id).deletingLastPathComponent()
+          .appendingPathComponent("clip.json")
+        #expect(!String(decoding: try Data(contentsOf: record), as: UTF8.self).contains("pending"))
+      }
+      let relaunched = try PhoneFixture(root: phone.root)
+      #expect(Set(relaunched.model.workingClips.map(\.id)) == [unsaved.id, deleted.id])
+      #expect(!exists(store.audioURL(done.id)) && exists(store.audioURL(unsaved.id)))
+      _ = try saved(phone.sessionID, in: relaunched)
+    }
+
+    @Test("A library that can't be read, or not all of it, deletes no clip and no excerpt")
+    func unreadableLibrary() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      let store = phone.model.clipStore
+      let reference = try #require(phone.session.mimicReference?.take)
+      var earlier = try write(store)
+      earlier.practiceIDs = [phone.sessionID]
+      var pending = try write(store)
+      pending.pending = [PendingPractice(id: phone.sessionID, referenceID: reference.id)]
+      var finished = try write(store)
+      finished.pending = pending.pending
+      finished.isFinished = true
+      let clips = [earlier, pending, finished]
+      for clip in clips { try store.write(clip) }
+      let analysis = phone.store.analysisURL(sessionID: phone.sessionID, takeID: reference.id)
+      let index = phone.root.appendingPathComponent("session-library.json")
+
+      for file in [index, analysis] {
+        let bytes = try Data(contentsOf: file)
+        try Data("broken".utf8).write(to: file)
+        let model = AppModel(dependencies: try .live(storageRoot: phone.root))
+        #expect(model.libraryLoadFailed == (file == index))
+        let offered = file == index ? [] : [earlier.id, pending.id]
+        #expect(Set(model.workingClips.map(\.id)) == Set(offered))
+        model.clearExpiredClips()
+        for clip in clips { #expect(exists(store.audioURL(clip.id))) }
+        #expect(exists(reference.audioURL))
+        try bytes.write(to: file)
+      }
+      #expect(try PhoneFixture(root: phone.root).model.workingClips.isEmpty)
+      for clip in clips { #expect(!exists(store.audioURL(clip.id))) }
+      _ = try saved(phone.sessionID, in: phone)
+    }
+
+    @Test(
+      "A clip stays until its own time while its practice has no usable reference",
+      arguments: [nil, Data(), Data("not audio".utf8)], [true, false])
+    func damagedReference(contents: Data?, isEarlier: Bool) throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      let store = phone.model.clipStore
+      let reference = try #require(phone.session.mimicReference?.take)
+      let until = Date().addingTimeInterval(3600)
+      var clip = try write(store, keptUntil: until)
+      if isEarlier {
+        clip.practiceIDs = [phone.sessionID]
+      } else {
+        clip.pending = [PendingPractice(id: phone.sessionID, referenceID: reference.id)]
+      }
+      try store.write(clip)
+      let sound = try Data(contentsOf: reference.audioURL)
+      try FileManager.default.removeItem(at: reference.audioURL)
+      try contents?.write(to: reference.audioURL)
+
+      let damaged = try PhoneFixture(root: phone.root)
+      #expect(damaged.model.workingClips.map(\.id) == [clip.id])
+      #expect(damaged.model.workingClips.first?.keptUntil == until)
+      damaged.model.clearExpiredClips(now: until.addingTimeInterval(-1))
+      #expect(exists(store.audioURL(clip.id)))
+      #expect(exists(phone.store.analysisURL(sessionID: phone.sessionID, takeID: reference.id)))
+
+      try sound.write(to: reference.audioURL)
+      #expect(try PhoneFixture(root: phone.root).model.workingClips.isEmpty)
+      #expect(!exists(store.audioURL(clip.id)))
+      _ = try saved(phone.sessionID, in: phone)
     }
 
     @Test("Leaving starts 24 hours once. Coming back or opening the app again never adds time")

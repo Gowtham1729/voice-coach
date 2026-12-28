@@ -60,7 +60,7 @@ struct DeviceAudioScreen: View {
             model.captureMimicReferencePressed()
           }
         } else {
-          DockButton(title: "Cancel", style: .outlined, action: model.cancelMimicPreparation)
+          DockButton(title: "Cancel", style: .soft, action: model.cancelMimicPreparation)
         }
       }
     }

@@ -264,41 +264,23 @@ struct LibraryScreen: View {
   }
 }
 
-/// Two ways to start, and what each one turns on.
+/// Two ways to start: another app's sound, where the iPhone can record it, and the person's voice.
 private struct LibraryDock: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
-  @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
-    let layout =
-      size.isAccessibilitySize
-      ? AnyLayout(VStackLayout(spacing: 12))
-      : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-    let hasAppAudio = DeviceAudio.isAvailable
-    layout {
-      if hasAppAudio {
-        choice(cue: "Screen sharing · Mic off") {
-          DockButton(
-            title: "App audio…", symbol: "speaker.wave.2", style: .outlined,
-            action: app.recordAppAudio)
-        }
+    DockPair {
+      if DeviceAudio.isAvailable {
+        DockButton(
+          title: "App audio", symbol: "speaker.wave.2", style: .soft, action: app.recordAppAudio
+        )
+        .accessibilityLabel("Record app audio")
+        .accessibilityHint("Uses screen sharing. Your microphone stays off.")
       }
-      choice(cue: hasAppAudio ? "Starts your microphone" : "Record starts your microphone.") {
-        DockButton(title: "Record", symbol: "mic", action: app.recordNew)
-      }
+      RecordButton(action: app.recordNew)
     }
     .disabled(!model.canRecordTake || model.libraryLoadFailed)
-  }
-
-  private func choice<Content: View>(
-    cue: String, @ViewBuilder button: () -> Content
-  ) -> some View {
-    VStack(spacing: 6) {
-      button().accessibilityHint(cue)
-      DockCue(cue).accessibilityHidden(true)
-    }
-    .frame(maxWidth: .infinity)
   }
 }
 

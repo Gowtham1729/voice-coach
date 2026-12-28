@@ -99,12 +99,6 @@ struct QuickPracticeTests {
     #expect(fixture.model.destination == .practice(saved.id))
     #expect(!fixture.model.hasMenuBarReference)
     #expect(try fixture.model.store.load().first?.id == saved.id)
-    #if os(iOS)
-      // The full clip stays for another phrase until the person is finished with it.
-      let clip = try #require(fixture.model.workingClip(of: saved.id))
-      #expect(FileManager.default.fileExists(atPath: url.path))
-      fixture.model.deleteClip(clip.id)
-    #endif
     #expect(!FileManager.default.fileExists(atPath: url.path))
   }
 

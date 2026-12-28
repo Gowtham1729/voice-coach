@@ -56,7 +56,7 @@ final class AppModel: ObservableObject {
   /// The last capture of other apps' sound heard nothing, so there is no clip to open.
   @Published var captureWasSilent = false
   #if os(iOS)
-    /// Full clips kept for another phrase, oldest first. The one being clipped is among them.
+    /// Full clips without a practice yet, oldest first. The one being clipped is among them.
     @Published var workingClips: [WorkingClip] = []
     /// The clip on screen in Choose a phrase. Not `mimicPreparationID`, which is new each time a
     /// clip is opened, so a cancelled run can't act on the next one.
@@ -230,7 +230,7 @@ final class AppModel: ObservableObject {
       _ = try? store.removeOrphanedSessionDirectories(knownSessionIDs: Set(sessions.map(\.id)))
       lastUsedMimicID = sessions.first(where: { $0.isMimic && !$0.archived })?.id
       #if os(iOS)
-        workingClips = clipStore.recover()
+        recoverClips()
       #endif
     } catch {
       libraryLoadFailed = true

@@ -1,6 +1,6 @@
 # Practicing on iPhone
 
-Library opens with two buttons. **Record** starts the microphone and makes a free speech practice. **App audio…** records another app through screen sharing, on iPhones that support it. **More** imports a clip from Files or Photos.
+Library opens with two buttons. **Record** starts the microphone and makes a free speech practice. **App audio** records another app through screen sharing, on iPhones that support it. **More** imports a clip from Files or Photos. Choose a phrase in the clip and tap **Create practice**. The practice opens, ready to record.
 
 In a practice, tap **Record**, speak and tap **Stop**. Each recording appears below the reference, newest first. Play it there, or open its details to see the transcript, the charts and **Compare**.
 
@@ -19,8 +19,10 @@ In a practice, tap **Record**, speak and tap **Stop**. Each recording appears be
 | Open Compare from an older recording. | The same recording, voice and position continue. Back returns to that recording. |
 | Tap a word or a timing bar in Compare. | The player moves to that word. A paused player stays paused. **Compare “Friday”** plays only that word, the reference first. |
 | Tap different phrases in Choose a phrase. | One checkmark and one selection move to the new phrase. Create practice saves only that phrase. |
-| Create a practice, then tap **Choose another phrase**. | The full clip opens again, with the same phrases. |
-| Go back from Choose a phrase. | Ichido asks whether to keep the full clip for 24 hours. |
+| Tap **Create practice**, even twice. | The practice opens with its reference. Nothing plays or records, no question follows, and Library doesn’t offer the clip again. |
+| Create a practice while the iPhone is full. | An error appears. The clip and the selection stay, so Create practice works again later. |
+| Go back from Choose a phrase before creating a practice. | Ichido asks whether to keep the full clip for 24 hours, and asks again before deleting it. |
+| Use a narrow iPhone or large text. | **App audio** and **Record** move above each other before a word is cut off. |
 | Delete one recording, then the practice. | The reference and the other recordings stay, and keep their numbers. The practice names how many recordings go with it. |
 
 The pictures are simulator captures of the sample practices. [Open questions](open-questions.md) lists what still needs a real iPhone.

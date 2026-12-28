@@ -13,6 +13,9 @@ enum Phone {
   static let cardRadius: CGFloat = 20
   static let brand = Color("BrandFill")
   static let soft = Color("SoftFill")
+  /// Like `soft`, but it still shows on the page itself, where there is no white card behind it.
+  static let dockTint = Color("DockTint")
+  static let dockTintText = Color("DockTintText")
   static let record = Color("RecordFill")
   /// Red for text. In dark mode it is lighter than the fill, so it can be read.
   static let recordText = Color("RecordText")

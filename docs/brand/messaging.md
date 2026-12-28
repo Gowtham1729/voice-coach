@@ -63,15 +63,15 @@ On iPhone, **Practice** is the activity and **Recording** is the learner’s sav
 
 | Label | Meaning |
 | --- | --- |
-| Record | Starts the microphone. Its cue is “Starts your microphone” in Library and “Microphone off” in a practice. Never offer modes or a countdown. |
-| App audio… | Records another app through screen sharing. Its cue is “Screen sharing · Mic off”. |
+| Record | Starts the microphone. VoiceOver says “Record voice”, with the hint “Starts your microphone.” No caption, modes or countdown. |
+| App audio | Records another app through screen sharing. VoiceOver says “Record app audio”, with the hint “Uses screen sharing. Your microphone stays off.” No caption. |
 | From Files… / From Photos… | Imports in Library’s **More** menu. |
-| Play reference | Plays only the reference. |
+| Play / Pause | Beside the reference, plays only the reference. VoiceOver says “Play reference” and “Pause reference”. |
+| Create practice | Saves the selected part of a clip and opens the practice. Its cue is “Only the selection is saved.” It is the last step, so ask nothing after it. |
 | Recording 2 details | One recording with its reference, transcript and charts. |
 | Compare | **Words**, **Pitch**, **Timing** and **Emphasis** for the reference and that recording. Hidden when the words don’t line up or are hidden. |
 | Compare “Friday” | Plays one word in two clips, the reference or earlier recording first. Always name the word. |
-| Choose another phrase / Finish clipping… | Return to the full clip, or delete it and keep the saved practices. |
-| Keep for 24 hours | Keeps the full clip after leaving it. |
+| Keep for 24 hours / Delete full clip… | Asked only when someone leaves a clip before creating a practice. |
 | Stopped early | A recording that a call or leaving the app ended. |
 
 Say what stays when something is deleted. While words are hidden, use the practice’s number in every title and question. The Mac terminology above stays unchanged.

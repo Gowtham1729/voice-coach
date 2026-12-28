@@ -15,14 +15,15 @@ extension PracticeClipEditor {
   }
 }
 
-/// Cuts phrases out of a longer clip. Tapping one selects and plays it.
+/// Cuts one phrase out of a longer clip. Tapping a phrase selects and plays it, and changes nothing
+/// else.
 struct ChoosePhrasesScreen: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
   @State private var editor = PracticeClipEditor()
   @State private var adjusts = false
   @State private var asksToKeep = false
-  @State private var finishing: WorkingClip?
+  @State private var deleting: WorkingClip?
 
   private var selection: PracticeClipSelection { editor.activeSelection }
 
@@ -50,14 +51,6 @@ struct ChoosePhrasesScreen: View {
           }
           .tint(.primary)
         }
-        if let clip = model.openClip {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button("Finish…") {
-              app.player.stop()
-              finishing = clip
-            }
-          }
-        }
       }
     }
     .alert("Keep the full clip?", isPresented: $asksToKeep) {
@@ -65,12 +58,12 @@ struct ChoosePhrasesScreen: View {
         model.keepOpenClip()
         close()
       }
-      Button("Delete full clip…", role: .destructive) { finishing = model.openClip }
+      Button("Delete full clip…", role: .destructive) { deleting = model.openClip }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("You can return within 24 hours. Deleting this copy keeps your saved practices.")
+      Text("No practice was saved from it yet. You can return within 24 hours.")
     }
-    .finishClipQuestion($finishing, onDelete: close)
+    .deleteClipQuestion($deleting, onDelete: close)
     .onChange(of: model.mimicDraft?.id, initial: true) {
       guard let draft = model.mimicDraft else { return }
       editor = PracticeClipEditor(clips: model.suggestedPracticeClips, duration: draft.duration)
@@ -212,10 +205,7 @@ struct ChoosePhrasesScreen: View {
         .frame(minHeight: 50)
     } else {
       VStack(spacing: 10) {
-        DockCue(
-          editor.clips.isEmpty
-            ? "Only this part is saved. Finish deletes the working copy."
-            : "Only the checked phrase is saved. Finish deletes the working copy.")
+        DockCue("Only the selection is saved.")
         DockButton(title: "Create practice") {
           app.player.stop()
           model.createPracticeSessions(draftID: draft.id, selections: [selection])

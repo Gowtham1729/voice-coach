@@ -43,8 +43,10 @@ struct PracticeHeader: View {
         if !isLive { TranscribeButton(take: reference.take, session: session) }
       }
       if !isLive, clip.isAvailable {
-        SeekableWave(clip: clip, height: 40)
-        PlayReferenceButton(clip: clip)
+        Spread {
+          PlayReferenceButton(clip: clip)
+          SeekableWave(clip: clip, height: 40).frame(minWidth: 140)
+        }
       }
     }
     .card()
@@ -82,33 +84,30 @@ private struct PlayReferenceButton: View {
 
   var body: some View {
     let isPlaying = app.player.isPlaying(clip)
-    SoftButton(
-      title: isPlaying ? "Pause reference" : "Play reference",
-      symbol: isPlaying ? "pause.fill" : "play.fill"
-    ) { app.player.toggle(clip) }
-  }
-}
-
-/// Shown while the full clip a practice came from is still on this iPhone.
-struct SavedPhraseCard: View {
-  @EnvironmentObject private var model: AppModel
-  let clip: WorkingClip
-  let hidesWords: Bool
-  @State private var finishing: WorkingClip?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text("Phrase saved · Full clip on this iPhone").font(.subheadline)
-        .foregroundStyle(Studio.secondary)
-      // Choosing a phrase shows the words, so this waits until they are shown again.
-      if !hidesWords {
-        SoftButton(title: "Choose another phrase") { model.resumeClip(clip) }
-          .disabled(!model.canRecordTake)
+    Button {
+      app.player.toggle(clip)
+    } label: {
+      // Both words take their place, so the waveform next to them never moves.
+      ZStack {
+        label(isPlaying: false).opacity(isPlaying ? 0 : 1)
+        label(isPlaying: true).opacity(isPlaying ? 1 : 0)
       }
-      TextButton(title: "Finish clipping…") { finishing = clip }.frame(maxWidth: .infinity)
+      .fontWeight(.semibold)
+      .foregroundStyle(Studio.accent)
+      .padding(.horizontal, 14)
+      .frame(minHeight: 44)
+      .background(Phone.soft, in: Capsule())
+      .contentShape(Capsule())
     }
-    .card()
-    .finishClipQuestion($finishing)
+    .buttonStyle(.plain)
+    .accessibilityLabel(isPlaying ? "Pause reference" : "Play reference")
+  }
+
+  private func label(isPlaying: Bool) -> some View {
+    Label(
+      isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill"
+    )
+    .fixedSize()
   }
 }
 

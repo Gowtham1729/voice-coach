@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import VoiceCoachCore
 
-/// The full clip phrases are cut from. It outlives the first phrase, so more can be saved from it.
+/// The full clip a phrase is cut from. It goes once a practice is saved from it.
 struct WorkingClip: Codable, Identifiable, Equatable {
   static let retention: TimeInterval = 24 * 3600
 
@@ -16,10 +16,21 @@ struct WorkingClip: Codable, Identifiable, Equatable {
   /// False until the sound was read and found usable.
   var isReady = false
   var transcription: TranscriptionResult?
-  /// Practices saved from this clip.
+  /// Practices an earlier version saved from this clip while it kept the clip for more.
   var practiceIDs: [UUID] = []
+  /// Practices that were being saved, written down before the library changes. If the app is ended
+  /// in between, the library tells at the next launch whether they were.
+  var pending: [PendingPractice]?
+  /// Set once a practice was saved. The clip is only still here because it couldn't be deleted.
+  var isFinished: Bool?
 
   var expires: Date { keptUntil ?? lastUsed.addingTimeInterval(Self.retention) }
+}
+
+/// A practice on its way into the library, and the only take it can have by then.
+struct PendingPractice: Codable, Equatable {
+  let id: UUID
+  let referenceID: UUID
 }
 
 /// Keeps each working clip and its record in its own folder, next to the library and never in it.
@@ -60,9 +71,20 @@ struct WorkingClips {
     return clip
   }
 
-  /// True when nothing is left of it.
+  /// Every clip whose record can be read, usable or not.
+  func records() -> [WorkingClip] { ids().compactMap(read) }
+
+  private func ids() -> [UUID] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+    return names.compactMap(UUID.init(uuidString:))
+  }
+
+  /// True when nothing is left of it. The record goes last, so a clip that couldn't be deleted can
+  /// still be told apart at the next try.
   @discardableResult
   func remove(_ id: UUID) -> Bool {
+    try? FileManager.default.removeItem(at: audioURL(id))
+    guard !FileManager.default.fileExists(atPath: audioURL(id).path) else { return false }
     try? FileManager.default.removeItem(at: folder(id))
     return !FileManager.default.fileExists(atPath: folder(id).path)
   }
@@ -71,8 +93,7 @@ struct WorkingClips {
   /// imports that were never finished and clips without sound. One that can't be read right now
   /// isn't offered, and is tried again at the next launch until its time is up.
   func recover(now: Date = Date()) -> [WorkingClip] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-    return names.compactMap(UUID.init(uuidString:)).compactMap { id -> WorkingClip? in
+    ids().compactMap { id -> WorkingClip? in
       guard var clip = read(id) else {
         // The sound may still be good, so an unreadable record waits its day out too.
         let changed =
@@ -120,15 +141,16 @@ struct WorkingClips {
     {
       return .none
     }
-    if !canOpen(url) {
-      guard WaveFile.closeAfterCrash(url), canOpen(url) else { return .unreadable }
+    if !Self.hasSound(url) {
+      guard WaveFile.closeAfterCrash(url), Self.hasSound(url) else { return .unreadable }
     }
     if clip.isReady { return .usable }
     guard let audio = try? AudioImportService.waveform(from: url) else { return .unreadable }
     return audio.duration >= shortest && audio.peaks.contains { $0 > 1e-4 } ? .usable : .none
   }
 
-  private func canOpen(_ url: URL) -> Bool {
+  /// False for a file that is missing, empty or damaged.
+  static func hasSound(_ url: URL) -> Bool {
     (try? AVAudioFile(forReading: url)).map { $0.length > 0 } ?? false
   }
 }

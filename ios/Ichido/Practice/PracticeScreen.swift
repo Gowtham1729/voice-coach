@@ -92,9 +92,6 @@ struct PracticeScreen: View {
         } else {
           notice
           if let session = app.session {
-            if let clip = model.workingClip(of: session.id) {
-              SavedPhraseCard(clip: clip, hidesWords: session.hidesWords)
-            }
             RecordingsList(session: session)
           }
         }
@@ -126,7 +123,7 @@ struct PracticeScreen: View {
   }
 }
 
-/// Record and Stop take turns in one place, so what the microphone is doing is said above them.
+/// Record and Stop take turns in one place. A line above them says what the button can't.
 private struct PracticeDock: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
@@ -145,8 +142,8 @@ private struct PracticeDock: View {
           }
         }
       case .ready:
-        DockCue(recorder.wasJustAllowed ? TakeRecorder.readyCue : "Microphone off")
-        DockButton(title: "Record", symbol: "mic", action: app.recordTake)
+        if recorder.wasJustAllowed { DockCue(TakeRecorder.readyCue) }
+        RecordButton(action: app.recordTake)
           .disabled(!model.canRecordTake)
           .accessibilityFocused($isFocused)
       case .starting:
@@ -157,7 +154,6 @@ private struct PracticeDock: View {
         DockButton(title: "Stop", symbol: "stop.fill", style: .stop, action: recorder.stop)
           .accessibilityFocused($isFocused)
       case .saving:
-        DockCue("Microphone off")
         DockButton(title: "Saving…") {}.disabled(true)
       }
     }
