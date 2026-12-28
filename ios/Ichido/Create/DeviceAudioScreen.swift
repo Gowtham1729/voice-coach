@@ -23,9 +23,14 @@ struct DeviceAudioIntroScreen: View {
         isMain: false)
     }
     .navigationTitle("Record iPhone audio")
+    // Leaving takes Cancel then, so the request can't stay open behind another screen.
+    .navigationBarBackButtonHidden(model.isRequestingPermission)
     .bottomAction {
-      DockButton(title: "Continue", action: app.continueToSharing)
-        .disabled(model.isRequestingPermission)
+      if model.isRequestingPermission {
+        DockButton(title: "Cancel", style: .soft, action: model.cancelMimicPreparation)
+      } else {
+        DockButton(title: "Continue", action: app.continueToSharing)
+      }
     }
   }
 }
@@ -43,13 +48,10 @@ struct DeviceAudioScreen: View {
       if hasSound {
         LiveCard(
           title: "Recording app audio", elapsed: model.mimicReferenceCaptureElapsed,
-          levels: levels, note: "Microphone off · Stops at 1:30")
-        DockCue("Return to Ichido and tap Stop to choose a phrase.")
+          levels: levels, note: "Stops at 1:30")
       } else {
         ExplainerCard(
-          title: "Waiting for app audio",
-          text: "Replay the clip in the other app, then come back and tap Stop.")
-        DockCue("The first sound starts the 90 seconds, even an ad.")
+          title: "Waiting for app audio", text: "Play the clip in the other app.")
       }
     }
     .bottomAction {
