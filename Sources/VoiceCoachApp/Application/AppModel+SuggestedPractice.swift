@@ -27,7 +27,8 @@ extension AppModel {
         excerpts.append(
           PracticeExcerpt(
             start: selection.start, end: selection.end,
-            name: String(clip.text.prefix(80)),
+            // A changed cut has other words, so its name comes from hearing it again.
+            name: unchanged ? String(clip.text.prefix(80)) : nil,
             transcription: unchanged ? clip.transcription : nil))
       } else {
         excerpts.append(
@@ -49,6 +50,9 @@ extension AppModel {
     clearError()
     toastMessage = nil
     transcriptionNotice = nil
+    // Phrases found from here on would come too late, and looking for them slows the save down.
+    mimicPreparationTask?.cancel()
+    mimicIsFindingPhrases = false
     isAnalyzing = true
     mimicIsPreparing = true
     let batchID = UUID()
@@ -74,6 +78,10 @@ extension AppModel {
           practiceClipCreationProgress = nil
           practiceClipCreationTask = nil
           practiceClipCreationID = nil
+          #if os(iOS)
+            // The clip is still open, so its phrases are looked for again.
+            if !committed { mimicPreparationTask = Task { await findPhrases(in: draftID) } }
+          #endif
         }
       }
       do {
@@ -107,7 +115,7 @@ extension AppModel {
           let name =
             excerpt.name
             ?? transcription.flatMap { PracticeNaming.fromTranscript($0.text) }
-            ?? draft.sourceName
+            ?? Self.fallbackName(for: draft)
           prepared.append(
             CoachingSession(
               id: sessionID, name: name, mode: .mimic, prompt: "", keepsRecordings: true,
@@ -163,6 +171,14 @@ extension AppModel {
     }
     practiceClipCreationTask = task
     return task
+  }
+
+  /// The practice a recording comes from may be named after words that aren't in this part.
+  private static func fallbackName(for draft: MimicReferenceDraft) -> String {
+    #if os(iOS)
+      if draft.source == .recorded { return datedName("Practice", Date()) }
+    #endif
+    return draft.sourceName
   }
 
   /// Names the phrase when one clip has no audio or no recognized speech.

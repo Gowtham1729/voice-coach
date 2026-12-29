@@ -54,6 +54,7 @@ final class SoundPlayer {
   /// True while a recording is being prepared, so the audio session stays open for it.
   @ObservationIgnored var keepsSession = false
   @ObservationIgnored private let output: any AudioRecording
+  @ObservationIgnored private var isHeld = false
   @ObservationIgnored private var timer: Timer?
   @ObservationIgnored private var release: Task<Void, Never>?
 
@@ -101,11 +102,21 @@ final class SoundPlayer {
     if isPlaying(label: label) { stop() } else { start(items, label: label) }
   }
 
+  /// Play, pause or resume one labeled part. A part with another range starts at its beginning.
+  func toggle(part: SoundItem, label: String) {
+    if self.label == label, current == part {
+      if isPlaying { pause() } else { resume() }
+    } else {
+      start([part], label: label)
+    }
+  }
+
   func pause() {
     guard isPlaying else { return }
     output.pausePlayback()
-    time = output.currentTime
+    if !isHeld { time = output.currentTime }
     isPlaying = false
+    isHeld = false
     stopTimer()
     releaseSoon()
   }
@@ -123,16 +134,34 @@ final class SoundPlayer {
   /// Moves inside the active clip and keeps what comes next. On another clip it stops everything
   /// and waits there silently.
   func seek(_ clip: SoundClip, to target: Double) {
-    let target = min(max(0, target), max(0, clip.duration - 0.02))
-    if isActive(clip) {
-      time = target
-      if isPlaying { output.seek(to: target) }
-    } else {
+    if !isActive(clip) {
       stop()
       items = [SoundItem(clip: clip)]
       index = 0
-      time = target
     }
+    seek(to: target)
+  }
+
+  /// Moves inside what is playing or paused. A part of a clip keeps its start and its end.
+  func seek(to target: Double) {
+    guard let current else { return }
+    time = max(current.start, min(target, current.end - 0.02))
+    if isPlaying { output.seek(to: time) }
+  }
+
+  /// Silences what plays while a finger moves the playhead, so it can't end in the middle of that.
+  func hold() {
+    guard isPlaying, !isHeld else { return }
+    isHeld = true
+    output.pausePlayback()
+    stopTimer()
+  }
+
+  /// Plays on from where the finger let go. At the end there is nothing left to play.
+  func letGo() {
+    guard isHeld, let current else { return }
+    isHeld = false
+    if time >= current.end - Self.endTolerance { finish() } else { begin(current, at: time) }
   }
 
   /// Opens a clip at rest, or leaves it alone when it is already the active one.
@@ -165,7 +194,11 @@ final class SoundPlayer {
     output.playbackVolume = 1
     output.playbackRate = usesReferenceRate ? referenceRate : 1
     do {
-      try output.play(url: item.clip.url, from: start)
+      if let end = item.range?.upperBound {
+        try output.play(url: item.clip.url, from: start, to: end)
+      } else {
+        try output.play(url: item.clip.url, from: start)
+      }
       time = start
       isPlaying = true
       startTimer()
@@ -189,6 +222,7 @@ final class SoundPlayer {
     output.stopPlayback()
     stopTimer()
     isPlaying = false
+    isHeld = false
     items = []
     index = 0
     time = 0
@@ -223,12 +257,7 @@ final class SoundPlayer {
   func tick() {
     guard isPlaying, let current else { return }
     let now = output.currentTime
-    // The file's own end arrives as a callback. A part of a clip ends here.
-    if current.range != nil, now >= current.end {
-      output.stopPlayback()
-      itemEnded()
-    } else if now > 0 {
-      time = min(now, current.clip.duration)
-    }
+    // The end of a file and the end of a part both arrive as a callback.
+    if now > 0 { time = min(now, current.end) }
   }
 }

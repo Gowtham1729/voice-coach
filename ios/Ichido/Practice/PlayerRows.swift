@@ -11,12 +11,7 @@ struct PlayButton: View {
     Button {
       app.player.toggle(clip)
     } label: {
-      Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-        .font(.system(size: 16, weight: .semibold))
-        .foregroundStyle(isPlaying ? .white : Studio.accent)
-        .frame(width: 44, height: 44)
-        .background(isPlaying ? Phone.brand : Phone.soft, in: Circle())
-        .contentShape(Circle())
+      PlayCircle(isPlaying: isPlaying)
     }
     .buttonStyle(.plain)
     .accessibilityLabel("\(action(isPlaying)) \(clip.isReference ? "reference" : clip.name)")
@@ -26,6 +21,21 @@ struct PlayButton: View {
     if isPlaying { return "Pause" }
     guard app.player.isActive(clip), app.player.time > 0 else { return "Play" }
     return clip.isAtEnd(app.player.time) ? "Replay" : "Resume"
+  }
+}
+
+/// The face of every round play button.
+struct PlayCircle: View {
+  let isPlaying: Bool
+  var size: CGFloat = 44
+
+  var body: some View {
+    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+      .font(.system(size: size * 16 / 44, weight: .semibold))
+      .foregroundStyle(isPlaying ? .white : Studio.accent)
+      .frame(width: size, height: size)
+      .background(isPlaying ? Phone.brand : Phone.soft, in: Circle())
+      .contentShape(Circle())
   }
 }
 

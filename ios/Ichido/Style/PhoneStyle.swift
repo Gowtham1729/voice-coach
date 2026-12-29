@@ -284,8 +284,12 @@ struct WaveBars: View {
 
 /// Tap or drag sideways to choose a time. An up or down drag still scrolls the page.
 struct TimeDrag: ViewModifier {
+  enum Drag { case moves, ended, cancelled }
+
   let duration: Double
   let onChange: (Double) -> Void
+  /// A tap never reports this.
+  var onDrag: (Drag) -> Void = { _ in }
   @State private var width: CGFloat = 1
 
   func body(content: Content) -> some View {
@@ -294,7 +298,16 @@ struct TimeDrag: ViewModifier {
       .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
       .onTapGesture { onChange(time($0.x)) }
       .gesture(
-        SidewaysPan(onChanged: { onChange(time($0)) }, onEnded: { onChange(time($0)) }))
+        SidewaysPan(
+          onChanged: {
+            onDrag(.moves)
+            onChange(time($0))
+          },
+          onEnded: {
+            onChange(time($0))
+            onDrag(.ended)
+          },
+          onCancelled: { onDrag(.cancelled) }))
   }
 
   private func time(_ x: CGFloat) -> Double {

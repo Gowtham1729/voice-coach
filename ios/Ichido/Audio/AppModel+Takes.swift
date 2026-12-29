@@ -79,9 +79,11 @@ extension AppModel {
     }
   }
 
-  static func freeSpeechName(date: Date) -> String {
+  static func freeSpeechName(date: Date) -> String { datedName("Free speech", date) }
+
+  static func datedName(_ kind: String, _ date: Date) -> String {
     let format = Date.FormatStyle.dateTime.day().month(.abbreviated).hour().minute()
-    return "Free speech · \(date.formatted(format))"
+    return "\(kind) · \(date.formatted(format))"
   }
 
   /// Adds the take and selects it in one step, or changes nothing.

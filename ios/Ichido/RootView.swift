@@ -82,7 +82,8 @@ struct RootView: View {
     let application = UIApplication.shared
     let task = application.beginBackgroundTask()
     Task {
-      while app.recorder.isBusy || model.isAnalyzing || model.mimicIsPreparing,
+      while app.recorder.isBusy || model.isAnalyzing || model.mimicIsPreparing
+        || model.mimicIsFindingPhrases,
         application.backgroundTimeRemaining > 2
       {
         try? await Task.sleep(for: .milliseconds(200))

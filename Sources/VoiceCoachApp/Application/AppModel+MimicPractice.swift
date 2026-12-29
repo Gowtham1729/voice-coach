@@ -85,7 +85,7 @@ extension AppModel {
     mimicPreparationID = nil
     mimicIsPreparing = false
     stopPlayback()
-    if let url = mimicDraft?.url { removeStagedClip(at: url) }
+    if let url = mimicDraft?.url { abandonStagedClip(at: url) }
     mimicDraft = nil
   }
 
@@ -101,7 +101,6 @@ extension AppModel {
     func removeStagedClip(at url: URL) { try? FileManager.default.removeItem(at: url) }
     func abandonStagedClip(at url: URL) { removeStagedClip(at: url) }
     func noteClipIsReady(at url: URL) {}
-    func noteClipTranscription(_ transcription: TranscriptionResult?, at url: URL) {}
     func noteClipIsBeingSaved(as practice: UUID, reference: UUID, at url: URL) throws {}
     func finishClip() { cancelMimicPreparation() }
   #endif

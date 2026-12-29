@@ -425,6 +425,160 @@
       }
     }
 
+    @Test("A clip can be cut before its phrases are found, and they are only added to it")
+    func latePhrases() async throws {
+      try await withSlowSpeech { phone, app, speech in
+        let clip = try await openCapture(phone, app)
+        let draft = try #require(phone.model.mimicDraft)
+        try await speech.waitForRequests(1)
+        #expect(phone.model.mimicIsFindingPhrases && phone.model.suggestedPracticeClips.isEmpty)
+        speech.answer(0)
+        try await until { phone.model.mimicDraft?.transcription != nil }
+        #expect(phone.model.mimicDraft?.id == draft.id && !phone.model.mimicIsFindingPhrases)
+        #expect(!phone.model.suggestedPracticeClips.isEmpty)
+        #expect(phone.model.clipStore.read(clip.id)?.transcription != nil)
+      }
+    }
+
+    @Test("Saving doesn't wait for phrases, and a late answer brings nothing back")
+    func savedBeforePhrases() async throws {
+      try await withSlowSpeech { phone, app, speech in
+        let clip = try await openCapture(phone, app)
+        try await speech.waitForRequests(1)
+        let id = try await createPractice(phone, app)
+        _ = try saved(id, in: phone)
+        let next = try await openCapture(phone, app)
+        try await speech.waitForRequests(2)
+        speech.answer(0)
+        try await settle()
+        #expect(phone.model.mimicDraft?.transcription == nil && phone.model.mimicIsFindingPhrases)
+        #expect(phone.model.workingClips.map(\.id) == [next.id])
+        #expect(phone.model.clipStore.read(clip.id) == nil)
+      }
+    }
+
+    @Test("A failed save looks for phrases again, and the answer it gave up on doesn't count")
+    func phrasesAfterFailedSave() async throws {
+      try await withSlowSpeech { phone, app, speech in
+        _ = try await openCapture(phone, app)
+        let draft = try #require(phone.model.mimicDraft)
+        try await speech.waitForRequests(1)
+        phone.store.fails = true
+        await phone.model.createPracticeSessions(
+          draftID: draft.id,
+          selections: [PracticeClipSelection(phraseID: nil, start: 0.2, end: 1.6)])?.value
+        #expect(!phone.model.mimicIsPreparing && phone.model.mimicDraft?.id == draft.id)
+        try await speech.waitForRequests(2)
+        speech.answer(0)
+        try await settle()
+        #expect(phone.model.mimicDraft?.transcription == nil)
+        speech.answer(1)
+        try await until { phone.model.mimicDraft?.transcription != nil }
+        phone.store.fails = false
+        _ = try saved(try await createPractice(phone, app), in: phone)
+      }
+    }
+
+    @Test("Leaving drops the search. Cancelling never deletes a clip that could be used")
+    func phrasesAfterLeaving() async throws {
+      try await withSlowSpeech { phone, app, speech in
+        let clip = try await openCapture(phone, app)
+        try await speech.waitForRequests(1)
+        app.path = []
+        #expect(!phone.model.mimicIsFindingPhrases && phone.model.mimicDraft == nil)
+        speech.answer(0)
+        try await settle()
+        #expect(phone.model.workingClips.first?.transcription == nil)
+
+        phone.model.resumeClip(try #require(phone.model.workingClips.first))
+        try await ready(phone)
+        #expect(phone.model.mimicDraft != nil)
+        phone.model.cancelMimicPreparation()
+        #expect(phone.model.mimicDraft == nil)
+        #expect(exists(phone.model.clipStore.audioURL(clip.id)))
+        #expect(phone.model.workingClips.map(\.id) == [clip.id])
+      }
+    }
+
+    @Test("A clip without recognized words can still be cut by ear")
+    func noWords() async throws {
+      let phone = try PhoneFixture(
+        capture: TestSystemAudioCapture(),
+        transcribe: {
+          guard $0.lastPathComponent == "reference.wav" else {
+            throw TranscriptionError.noSpeechRecognized
+          }
+          return SamplePractice.transcription
+        })
+      defer { phone.cleanUp() }
+      let app = AppState(model: phone.model, access: phone.access)
+      _ = try await openCapture(phone, app)
+      try await until { !phone.model.mimicIsFindingPhrases }
+      #expect(phone.model.mimicDraft != nil && phone.model.suggestedPracticeClips.isEmpty)
+      #expect(phone.model.errorMessage == nil)
+      _ = try saved(try await createPractice(phone, app), in: phone)
+    }
+
+    @Test(
+      "A recording used as a reference keeps its words with the clip, and a part without words gets a dated name"
+    )
+    func recordingAsReference() async throws {
+      let phone = try PhoneFixture(transcribe: { _ in
+        throw TranscriptionError.launchFailed("Offline")
+      })
+      defer { phone.cleanUp() }
+      let audio = phone.root.appendingPathComponent("mine.wav")
+      try FakeAudio.writeTone(to: audio, seconds: 3)
+      let words = SamplePractice.transcription
+      let take = PracticeSession(
+        audioURL: audio, source: .recorded, result: try AudioAnalyzer().analyze(url: audio),
+        transcription: words)
+      let app = AppState(model: phone.model, access: phone.access)
+      phone.model.useAsMimicReference(take)
+      try await until { phone.model.mimicDraft != nil }
+      app.follow(phone.model.destination)
+      let clip = try #require(phone.model.openClip)
+      let found = phone.model.suggestedPracticeClips
+      #expect(!found.isEmpty && phone.model.clipStore.read(clip.id)?.transcription == words)
+
+      phone.model.keepOpenClip()
+      app.path = []
+      let relaunched = try PhoneFixture(
+        root: phone.root, transcribe: { _ in throw TranscriptionError.launchFailed("Offline") })
+      relaunched.model.resumeClip(try #require(relaunched.model.workingClips.first))
+      let reopened = AppState(model: relaunched.model, access: relaunched.access)
+      reopened.follow(relaunched.model.destination)
+      try await ready(relaunched)
+      #expect(relaunched.model.suggestedPracticeClips == found)
+
+      let id = try await createPractice(relaunched, reopened)
+      let practice = try saved(id, in: relaunched)
+      #expect(
+        practice.name.hasPrefix("Practice · ")
+          && practice.mimicReference?.take.takeSource == .recorded)
+    }
+
+    private func withSlowSpeech(
+      _ action: @MainActor (PhoneFixture, AppState, SlowSpeech) async throws -> Void
+    ) async throws {
+      let speech = SlowSpeech()
+      let phone = try PhoneFixture(
+        capture: TestSystemAudioCapture(), transcribe: { await speech.transcribe($0) })
+      defer {
+        speech.answerAll()
+        phone.cleanUp()
+      }
+      try await action(phone, AppState(model: phone.model, access: phone.access), speech)
+    }
+
+    private func until(_ isDone: () -> Bool) async throws {
+      for _ in 0..<1000 where !isDone() { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(isDone())
+    }
+
+    /// Long enough for an answer that must not count to have done its harm.
+    private func settle() async throws { try await Task.sleep(for: .milliseconds(100)) }
+
     @Test("A capture without sound leaves no file and opens the page that says so")
     func silentCapture() async throws {
       try await withCapture { phone, app, capture in
@@ -571,6 +725,34 @@
         #expect(!FileManager.default.fileExists(atPath: audio.path))
       }
     }
+  }
+
+  /// Recognizes a saved phrase at once and a full clip only when told to, even after it was
+  /// cancelled.
+  @MainActor
+  private final class SlowSpeech {
+    private var requests: [CheckedContinuation<Void, Never>?] = []
+
+    func transcribe(_ url: URL) async -> TranscriptionResult {
+      if url.lastPathComponent != "reference.wav" {
+        await withCheckedContinuation { requests.append($0) }
+      }
+      return SamplePractice.transcription
+    }
+
+    func waitForRequests(_ count: Int) async throws {
+      for _ in 0..<1000 where requests.count < count {
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      try #require(requests.count == count)
+    }
+
+    func answer(_ index: Int) {
+      requests[index]?.resume()
+      requests[index] = nil
+    }
+
+    func answerAll() { requests.indices.forEach(answer) }
   }
 
   @Suite("iPhone sample practice", .serialized)

@@ -7,7 +7,8 @@
   /// Stands in for what a simulator doesn't have: a voice, speech recognition and other apps' sound.
   /// `ICHIDO_RIG` names a folder on the Mac with `mic-1.wav`, `mic-2.wav`, … used in turn for each
   /// recording, `app-audio.wav` for iPhone audio, and next to each a `.json` transcript when words
-  /// should be recognized. Never part of a release build or of the app on a phone.
+  /// should be recognized. `phrase.json` is for a part cut by hand. `ICHIDO_RIG_WORDS_AFTER` is how
+  /// many seconds that takes. Never part of a release build or of the app on a phone.
   @MainActor
   enum SimulatorRig {
     private static let environment = ProcessInfo.processInfo.environment
@@ -18,12 +19,16 @@
       let root = environment["VOICECOACH_SUPPORT_DIR"].map { URL(fileURLWithPath: $0) }
       guard let live = try? AppDependencies.live(storageRoot: root) else { return nil }
       let words = RigTranscripts(folder: folder)
+      let wait = environment["ICHIDO_RIG_WORDS_AFTER"].flatMap(Double.init) ?? 0
       return AppModel(
         dependencies: AppDependencies(
           recorder: RigMicrophone(folder: folder, words: words),
           systemAudioCapture: RigAppAudio(source: folder.appendingPathComponent("app-audio.wav")),
           sessionStore: live.sessionStore, sessionChatResponder: live.sessionChatResponder,
-          transcribe: { url, _, _ in try words.outcome(for: url) },
+          transcribe: { url, _, _ in
+            if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+            return try words.outcome(for: url)
+          },
           soundComparison: live.soundComparison))
     }
 
@@ -50,6 +55,12 @@
 
     /// Opens a practice, a recording and a screen, so every screen can be looked at in every size.
     static func open(_ app: AppState) {
+      if environment["ICHIDO_RIG_SCREEN"] == "clip", let folder = environment["ICHIDO_RIG"] {
+        app.model.startMimic()
+        app.model.prepareMimicReference(
+          from: URL(fileURLWithPath: folder).appendingPathComponent("app-audio.wav"))
+        return
+      }
       guard let id = environment["ICHIDO_RIG_PRACTICE"].flatMap(UUID.init(uuidString:)) else {
         if let route = route(environment["ICHIDO_RIG_SCREEN"], take: nil) { app.path = [route] }
         return
@@ -94,9 +105,13 @@
 
     func outcome(for url: URL) throws -> TranscriptionOutcome {
       let recorded = lock.withLock { source }
-      let isTake = url.lastPathComponent.hasPrefix("take-")
-      let words = (isTake ? recorded : folder.appendingPathComponent("app-audio.wav"))?
-        .deletingPathExtension().appendingPathExtension("json")
+      let words =
+        switch url.lastPathComponent {
+        case let name where name.hasPrefix("take-"):
+          recorded?.deletingPathExtension().appendingPathExtension("json")
+        case "reference.wav": folder.appendingPathComponent("phrase.json")
+        default: folder.appendingPathComponent("app-audio.json")
+        }
       guard let words, let data = try? Data(contentsOf: words) else {
         throw TranscriptionError.launchFailed("No transcript in the rig")
       }
@@ -175,6 +190,9 @@
       set { speaker.playbackRate = newValue }
     }
     func play(url: URL, from time: TimeInterval) throws { try speaker.play(url: url, from: time) }
+    func play(url: URL, from start: TimeInterval, to end: TimeInterval) throws {
+      try speaker.play(url: url, from: start, to: end)
+    }
     func pausePlayback() { speaker.pausePlayback() }
     func stopPlayback() { speaker.stopPlayback() }
     func seek(to time: TimeInterval) { speaker.seek(to: time) }

@@ -1,6 +1,6 @@
 # Practicing on iPhone
 
-Library opens with two buttons. **Record** starts the microphone and makes a free speech practice. **App audio** records another app through screen sharing, on iPhones that support it. **More** imports a clip from Files or Photos. Choose a phrase in the clip and tap **Create practice**. The practice opens, ready to record.
+Library opens with two buttons. **Record** starts the microphone and makes a free speech practice. **App audio** records another app through screen sharing, on iPhones that support it. **More** imports a clip from Files or Photos. The clip opens with its handles ready. Move them around the phrase, listen, and tap **Create practice**. When Ichido recognizes phrases, they appear below, and tapping one selects it. The practice opens, ready to record.
 
 In a practice, tap **Record**, speak and tap **Stop**. Each recording appears below the reference, newest first. Play it there, tap **Compare** to see it next to the reference, or open its details for the transcript and the charts.
 
@@ -19,9 +19,15 @@ In a practice, tap **Record**, speak and tap **Stop**. Each recording appears be
 | Open Compare from an older recording. | The same recording, voice and position continue. Back returns to that recording. |
 | Tap Compare on a recording that is noisy, stopped early or has different words. | A short message gives the reason. Nothing opens, and no hidden word is shown. |
 | Tap a word or a timing bar in Compare. | The player moves to that word. A paused player stays paused. **Compare “Friday”** plays only that word, the reference first. |
+| Open a clip in Choose a phrase. | The handles and both play buttons work at once. Nothing plays by itself. |
+| Change the selection before phrases appear, then tap one. | The phrases appear below without moving anything. **Your selection** is the last row and brings the first choice back. |
+| Drag a handle, then slide the finger away from the waveform and go on sideways. | The handle moves slower, so the edge can be placed exactly. Moving the finger only up or down changes nothing. |
+| Tap or drag sideways on the waveform. | Only the line moves. While the selection plays or is paused, the line stays inside it. |
+| Drag along the waveform while the selection plays. | It is silent until you let go, then plays on to the end of the selection. |
+| Unplug headphones while a selection plays. | It stops, and nothing plays from the speaker. |
 | Tap different phrases in Choose a phrase. | One checkmark and one selection move to the new phrase. Create practice saves only that phrase. |
 | Tap **Create practice**, even twice. | The practice opens with its reference. Nothing plays or records, no question follows, and Library doesn’t offer the clip again. |
-| Create a practice while the iPhone is full. | An error appears. The clip and the selection stay, so Create practice works again later. |
+| Create a practice while the iPhone is full. | An error appears. The clip and the exact selection stay, so Create practice works again later. |
 | Go back from Choose a phrase before creating a practice. | Ichido asks whether to keep the full clip for 24 hours, and asks again before deleting it. |
 | Use a narrow iPhone or large text. | **App audio** and **Record** move above each other before a word is cut off. |
 | Delete one recording, then the practice. | The reference and the other recordings stay, and keep their numbers. The practice names how many recordings go with it. |
