@@ -61,6 +61,8 @@ final class AppModel: ObservableObject {
     /// The clip on screen in Choose a phrase. Not `mimicPreparationID`, which is new each time a
     /// clip is opened, so a cancelled run can't act on the next one.
     @Published var openClipID: UUID?
+    /// Files from the share sheet. Nil for a library that must not take any, like test data.
+    var sharedInbox: SharedInbox?
   #endif
   @Published var isPlaying = false
   @Published var playbackTime: TimeInterval = 0

@@ -67,6 +67,7 @@ On iPhone, **Practice** is the activity and **Recording** is the learner’s sav
 | App audio | Records another app through screen sharing. VoiceOver says “Record app audio”, with the hint “Uses screen sharing. Your microphone stays off.” No caption. |
 | Record app audio | The control for Control Center, the Lock Screen and the Action button. Opens Ichido at Apple’s sharing prompt. It never stops a capture. |
 | From Files… / From Photos… | Imports in Library’s **More** menu. |
+| Ready in Ichido | In the share sheet, once a file was copied. The next step is “Open Ichido within 7 days to choose a phrase.” Never call the file saved, because it is only kept until then. |
 | Round play button | The same for the reference and every recording. The symbol changes between play and pause, without a word beside it. VoiceOver names the action and the clip, such as “Play reference”. |
 | Create practice | Saves the selected part of a clip and opens the practice. Its cue is “Only the selection is saved.” It is the last step, so ask nothing after it. |
 | No recordings yet | Stands in for the list under **Recordings** until the first one is saved. Says nothing else, because **Record** is right below it. |

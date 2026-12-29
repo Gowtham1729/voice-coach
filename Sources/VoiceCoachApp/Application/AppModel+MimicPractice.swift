@@ -22,8 +22,9 @@ extension AppModel {
 
   /// Copies the clip, then looks for phrases in it. Shared by the Mac panel and the iPhone pickers.
   /// The task ends once `sourceURL` is no longer needed. There is none when nothing was started.
+  /// `clipID` names the iPhone's working clip.
   @discardableResult
-  func prepareMimicReference(from sourceURL: URL) -> Task<Void, Never>? {
+  func prepareMimicReference(from sourceURL: URL, clipID: UUID = UUID()) -> Task<Void, Never>? {
     guard !mimicIsPreparing, !isRecording, !isAnalyzing, !isRequestingPermission,
       requireWritableLibrary()
     else { return nil }
@@ -39,7 +40,7 @@ extension AppModel {
       var staged: URL?
       do {
         let url = try stageClip(
-          id, source: source, name: name, fileName: "voice-coach-mimic-\(id).wav")
+          clipID, source: source, name: name, fileName: "voice-coach-mimic-\(id).wav")
         staged = url
         try await AudioImportService.prepareAudio(from: sourceURL, to: url)
         guard mimicPreparationID == id else {

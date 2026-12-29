@@ -12,6 +12,7 @@
 		85EAE00B0000000000000001 /* VoiceCoachCore in Frameworks */ = {isa = PBXBuildFile; productRef = 85EAE00B0000000000000003 /* VoiceCoachCore */; };
 		85EAE00B0000000000000002 /* VoiceCoachSession in Frameworks */ = {isa = PBXBuildFile; productRef = 85EAE00B0000000000000004 /* VoiceCoachSession */; };
 		85EAE0090000000000000001 /* IchidoWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 85EAE0090000000000000002 /* IchidoWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		85EAE0110000000000000001 /* IchidoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 85EAE0110000000000000002 /* IchidoShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -29,6 +30,13 @@
 			remoteGlobalIDString = 85EAE0090000000000000006;
 			remoteInfo = IchidoWidgets;
 		};
+		85EAE0110000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 85EAE0040000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 85EAE0110000000000000006;
+			remoteInfo = IchidoShare;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -39,6 +47,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				85EAE0090000000000000001 /* IchidoWidgets.appex in Embed Foundation Extensions */,
+				85EAE0110000000000000001 /* IchidoShare.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -49,6 +58,7 @@
 		85EAE0040000000000000005 /* Ichido.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ichido.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		85EAE00B0000000000000006 /* IchidoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = IchidoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		85EAE0090000000000000002 /* IchidoWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = IchidoWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		85EAE0110000000000000002 /* IchidoShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = IchidoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -110,6 +120,8 @@
 		85EAE00B0000000000000007 /* Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; name = Tests; path = ../Tests; sourceTree = "<group>"; };
 		85EAE0090000000000000005 /* IchidoWidgets */ = {isa = PBXFileSystemSynchronizedRootGroup; path = IchidoWidgets; sourceTree = "<group>"; };
 		85EAE0090000000000000007 /* WidgetShared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = WidgetShared; sourceTree = "<group>"; };
+		85EAE0110000000000000005 /* IchidoShare */ = {isa = PBXFileSystemSynchronizedRootGroup; path = IchidoShare; sourceTree = "<group>"; };
+		85EAE0110000000000000007 /* SharedClips */ = {isa = PBXFileSystemSynchronizedRootGroup; path = SharedClips; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -138,6 +150,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		85EAE0110000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -145,6 +164,8 @@
 			isa = PBXGroup;
 			children = (
 				85EAE0040000000000000003 /* Ichido */,
+				85EAE0110000000000000005 /* IchidoShare */,
+				85EAE0110000000000000007 /* SharedClips */,
 				85EAE00A0000000000000005 /* Shared with the Mac app */,
 				85EAE00B0000000000000007 /* Tests */,
 				85EAE0090000000000000005 /* IchidoWidgets */,
@@ -157,6 +178,7 @@
 			isa = PBXGroup;
 			children = (
 				85EAE0040000000000000005 /* Ichido.app */,
+				85EAE0110000000000000002 /* IchidoShare.appex */,
 				85EAE00B0000000000000006 /* IchidoTests.xctest */,
 				85EAE0090000000000000002 /* IchidoWidgets.appex */,
 			);
@@ -179,9 +201,11 @@
 			);
 			dependencies = (
 				85EAE009000000000000000B /* PBXTargetDependency */,
+				85EAE0110000000000000009 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				85EAE0040000000000000003 /* Ichido */,
+				85EAE0110000000000000007 /* SharedClips */,
 				85EAE00A0000000000000005 /* Shared with the Mac app */,
 				85EAE0090000000000000007 /* WidgetShared */,
 			);
@@ -239,6 +263,27 @@
 			productReference = 85EAE0090000000000000002 /* IchidoWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		85EAE0110000000000000006 /* IchidoShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 85EAE011000000000000000A /* Build configurations for IchidoShare target */;
+			buildPhases = (
+				85EAE011000000000000000B /* Sources */,
+				85EAE0110000000000000008 /* Frameworks */,
+				85EAE011000000000000000C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				85EAE0110000000000000005 /* IchidoShare */,
+				85EAE0110000000000000007 /* SharedClips */,
+			);
+			name = IchidoShare;
+			productName = IchidoShare;
+			productReference = 85EAE0110000000000000002 /* IchidoShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -273,6 +318,7 @@
 				85EAE0040000000000000006 /* Ichido */,
 				85EAE00B0000000000000009 /* IchidoTests */,
 				85EAE0090000000000000006 /* IchidoWidgets */,
+				85EAE0110000000000000006 /* IchidoShare */,
 			);
 		};
 /* End PBXProject section */
@@ -286,6 +332,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		85EAE0090000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		85EAE011000000000000000C /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -316,6 +369,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		85EAE011000000000000000B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -328,6 +388,11 @@
 			isa = PBXTargetDependency;
 			target = 85EAE0090000000000000006 /* IchidoWidgets */;
 			targetProxy = 85EAE0090000000000000003 /* PBXContainerItemProxy */;
+		};
+		85EAE0110000000000000009 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 85EAE0110000000000000006 /* IchidoShare */;
+			targetProxy = 85EAE0110000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -366,6 +431,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Ichido.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 88HMB5SB4X;
@@ -397,6 +463,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Ichido.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 88HMB5SB4X;
@@ -501,6 +568,58 @@
 			};
 			name = Release;
 		};
+		85EAE011000000000000000D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = IchidoShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 88HMB5SB4X;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Share-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Ichido;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gowtham1729.ichido.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		85EAE011000000000000000E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = IchidoShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 88HMB5SB4X;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Share-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Ichido;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gowtham1729.ichido.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -536,6 +655,15 @@
 			buildConfigurations = (
 				85EAE009000000000000000D /* Debug */,
 				85EAE009000000000000000E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		85EAE011000000000000000A /* Build configurations for IchidoShare target */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				85EAE011000000000000000D /* Debug */,
+				85EAE011000000000000000E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

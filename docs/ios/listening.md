@@ -1,6 +1,6 @@
 # Practicing on iPhone
 
-Library opens with two buttons. **Record** starts the microphone and makes a free speech practice. **App audio** records another app through screen sharing, on iPhones that support it. **More** imports a clip from Files or Photos. Choose a phrase in the clip and tap **Create practice**. The practice opens, ready to record.
+Library opens with two buttons. **Record** starts the microphone and makes a free speech practice. **App audio** records another app through screen sharing, on iPhones that support it. **More** imports a clip from Files or Photos. You can also share one audio or video file to Ichido from those apps, then open Ichido. Choose a phrase in the clip and tap **Create practice**. The practice opens, ready to record.
 
 In a practice, tap **Record**, speak and tap **Stop**. Each recording appears below the reference, newest first. Play it there, tap **Compare** to see it next to the reference, or open its details for the transcript and the charts.
 
