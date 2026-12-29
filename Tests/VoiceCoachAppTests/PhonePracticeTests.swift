@@ -149,6 +149,29 @@
       #expect(!player.isPlaying && player.position(in: take) == 1.2)
     }
 
+    @Test("Switching past the end of a shorter clip rests there until Replay")
+    func switchPastEnd() {
+      let player = SoundPlayer(output: output)
+      player.restsAtEnd = true
+      for target in [reference.duration, reference.duration + 0.5] {
+        player.toggle(take)
+        output.currentTime = 2.4
+        player.tick()
+        let count = output.played.count
+        player.switchTo(reference, at: target)
+        #expect(!player.isPlaying && output.played.count == count)
+        #expect(player.position(in: reference) == reference.duration)
+        player.toggle(reference)
+        #expect(player.isPlaying && output.startTimes.last == 0)
+      }
+      // In the middle it goes on, and a paused clip stays paused.
+      player.switchTo(take, at: 1.2)
+      #expect(player.isPlaying(take) && output.startTimes.last == 1.2)
+      player.pause()
+      player.switchTo(reference, at: 0.6)
+      #expect(!player.isPlaying && player.position(in: reference) == 0.6)
+    }
+
     @Test("A clip that ended stays open to replay where its screen asks for that")
     func restsAtEnd() {
       let player = SoundPlayer(output: output)
@@ -923,9 +946,14 @@
       app.path.append(.measurements(clips[0].id))
       #expect(app.player.isPlaying(reference))
 
-      app.player.preview([.part(0.5...0.8, in: reference)], label: "word")
+      app.player.seek(reference, to: 0.4)
+      app.player.preview(
+        [.part(0.5...0.8, in: reference), .part(0.5...0.8, in: clips[0])], label: "pair")
       app.path = [.practice]
-      #expect(!app.player.isPlaying && app.player.openClip == reference)
+      let count = phone.audio.played.count
+      phone.audio.finishPlayback()
+      #expect(!app.player.isPlaying && phone.audio.played.count == count)
+      #expect(app.player.openClip == reference && app.player.position(in: reference) == 0.4)
       app.player.toggle(clips[0])
       app.path = []
       #expect(app.player.current == nil)

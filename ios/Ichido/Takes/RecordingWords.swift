@@ -12,6 +12,8 @@ struct RecordingWords: View {
   let take: PracticeSession
   let session: CoachingSession
   let data: ComparisonData?
+  @State private var copied = 0
+  @State private var showsCopied = false
 
   var body: some View {
     let spoken = listening.take
@@ -23,7 +25,10 @@ struct RecordingWords: View {
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 24) {
               TranscriptReading(
-                recording: spoken, session: session, data: data, listening: listening)
+                recording: spoken, session: session, data: data, listening: listening
+              ) {
+                copied += 1
+              }
               if data != nil || session.mimicReference == nil {
                 RecordingCue(take: take, session: session, listening: listening)
               }
@@ -47,6 +52,26 @@ struct RecordingWords: View {
         }
         .padding(.horizontal, Phone.margin)
         .padding(.vertical, 8)
+      }
+      .overlay(alignment: .bottom) {
+        if showsCopied {
+          Text("Copied").font(.subheadline.weight(.medium))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Studio.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color(uiColor: .separator)))
+            .padding(.bottom, 10)
+            .allowsHitTesting(false)
+            // Announced when it is copied.
+            .accessibilityHidden(true)
+        }
+      }
+      .sensoryFeedback(.success, trigger: copied)
+      .task(id: copied) {
+        guard copied > 0 else { return }
+        showsCopied = true
+        try? await Task.sleep(for: .seconds(1.6))
+        if !Task.isCancelled { showsCopied = false }
       }
       .onChange(of: listening.token) { _, token in
         if let token { reader.scrollTo(token) }
@@ -99,8 +124,8 @@ private struct TranscriptReading: View {
   let session: CoachingSession
   let data: ComparisonData?
   let listening: RecordingListening
+  let onCopy: () -> Void
   @State private var asksReplace = false
-  @State private var copied = 0
   @ScaledMetric(relativeTo: .title) private var scale: CGFloat = 1
 
   var body: some View {
@@ -127,7 +152,6 @@ private struct TranscriptReading: View {
       }
     }
     .replaceTranscriptQuestion(isPresented: $asksReplace, recording: recording, session: session)
-    .sensoryFeedback(.success, trigger: copied)
   }
 
   private var name: String { listening.clip?.name ?? "" }
@@ -161,7 +185,7 @@ private struct TranscriptReading: View {
       Button("Copy transcript", systemImage: "doc.on.doc") {
         listening.menuClosed()
         Platform.copy(text)
-        copied += 1
+        onCopy()
         UIAccessibility.post(notification: .announcement, argument: "Copied")
       }
     }

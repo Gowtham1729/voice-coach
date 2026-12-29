@@ -18,7 +18,7 @@ In a practice, tap **Record**, speak and tap **Stop**. Each recording appears be
 | Tap the round button of an older recording, then its row. | The recording plays in the list and keeps playing there. |
 | Change between **Words**, **Pitch**, **Timing** and **Emphasis** while it plays. | The voice, the word and the position stay the same, and nothing stops. |
 | Tap **Reference** or the recording in the player. | The words of that voice appear. It goes on from the same word, and a paused player stays paused. |
-| Open a recording that is noisy, stopped early or has different words. | One line gives the reason, without a hidden word. Each voice keeps its own position. |
+| Open a recording that is noisy, stopped early or has too few matching words. | One line gives the reason, without a hidden word. Each voice keeps its own position. |
 | Tap a word or a timing bar. | Only that word plays, in the selected voice. The full clip waits where it was, and Play goes on from there. |
 | Tap the same word again, or hold it. | **Compare “Friday”** plays only that word, the reference first. Stop during the first voice also cancels the second. |
 | Open a clip in Choose a phrase. | The handles and both play buttons work at once. Nothing plays by itself. |
@@ -37,4 +37,4 @@ In a practice, tap **Record**, speak and tap **Stop**. Each recording appears be
 | Use a narrow iPhone or large text. | **App audio** and **Record** move above each other before a word is cut off. |
 | Delete one recording, then the practice. | The reference and the other recordings stay, and keep their numbers. The practice names how many recordings go with it. |
 
-The pictures are simulator captures of the sample practices. [Open questions](open-questions.md) lists what still needs a real iPhone.
+The pictures are simulator captures of made-up practices. [Open questions](open-questions.md) lists what still needs a real iPhone.

@@ -302,6 +302,9 @@ struct CompareBars: View {
   let kind: WordBars.Kind
   let data: ComparisonData
   let listening: RecordingListening
+  @Environment(\.dynamicTypeSize) private var size
+  @State private var layout = BarLayout()
+  @State private var height: CGFloat = 0
 
   var body: some View {
     let word = listening.word(in: data)
@@ -310,13 +313,33 @@ struct CompareBars: View {
         WordBars(
           kind: kind, data: data, takeName: listening.clip(.recording)?.name ?? "", selected: word,
           listening: listening
-        )
+        ) { id, frame in
+          layout.rows[id] = frame
+        }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .card()
+        .id(BarLayout.top)
+        .coordinateSpace(.named(BarLayout.space))
       }
-      .task(id: Focus(kind: kind, word: word?.id)) {
-        await Task.yield()
-        if !Task.isCancelled, let word { reader.scrollTo(word.id) }
+      // Room to start at a whole row even when the last word is chosen.
+      .contentMargins(.bottom, size.isAccessibilitySize ? 150 : 60, for: .scrollContent)
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.height
+      } action: {
+        height = $0
+      }
+      .task(id: Focus(kind: kind, word: word?.id, height: height)) {
+        // The summary above the rows may need another line for this word.
+        try? await Task.sleep(for: .milliseconds(30))
+        guard !Task.isCancelled else { return }
+        let start = layout.start(showing: word?.id, in: height)
+        reader.scrollTo(start, anchor: .top)
+        guard layout.height != height else { return }
+        // While the player grows, the page can't scroll as far as it can afterwards.
+        try? await Task.sleep(for: .milliseconds(350))
+        guard !Task.isCancelled else { return }
+        layout.height = height
+        reader.scrollTo(start, anchor: .top)
       }
     }
   }
@@ -324,6 +347,29 @@ struct CompareBars: View {
   private struct Focus: Equatable {
     let kind: WordBars.Kind
     let word: Int?
+    let height: CGFloat
+  }
+}
+
+/// Where the rows are, to start the page at the summary or at a whole row, never in between.
+@MainActor
+final class BarLayout {
+  static let space = "bars"
+  /// The summary, above every row.
+  static let top = -1
+  var rows: [Int: CGRect] = [:]
+  /// The height the page last settled at.
+  var height: CGFloat = 0
+
+  /// What to put at the top so this word is seen whole: the summary while both fit, or else the
+  /// earliest row that still leaves room for it.
+  func start(showing word: Int?, in height: CGFloat) -> Int {
+    guard let word, let row = rows[word], row.maxY > height else { return Self.top }
+    let first =
+      rows
+      .filter { $0.value.minY <= row.minY && row.maxY - $0.value.minY <= height }
+      .min { $0.value.minY < $1.value.minY }
+    return first?.key ?? word
   }
 }
 
@@ -337,6 +383,7 @@ struct WordBars: View {
   let selected: ComparisonData.Word?
   /// Nil in a shared picture, where nothing can be played.
   var listening: RecordingListening?
+  var onFrame: ((Int, CGRect) -> Void)?
 
   @Environment(\.dynamicTypeSize) private var size
   @ScaledMetric private var nameWidth: CGFloat = 76
@@ -358,7 +405,13 @@ struct WordBars: View {
       .padding(.bottom, 4)
       let scale = largest
       ForEach(data.words) { word in
-        row(word, scale: scale).id(word.id)
+        row(word, scale: scale)
+          .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .named(BarLayout.space))
+          } action: {
+            onFrame?(word.id, $0)
+          }
+          .id(word.id)
         if kind == .timing, let pause = word.pause, max(pause.reference, pause.take) >= 0.1 {
           pauseRow(pause)
         }

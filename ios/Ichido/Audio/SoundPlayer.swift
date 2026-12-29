@@ -211,7 +211,12 @@ final class SoundPlayer {
     let wasPlaying = isPlaying
     stop()
     seek(clip, to: target)
-    if wasPlaying { resume() }
+    // Nothing is left to play here, so it waits for Replay instead of starting over.
+    if clip.isAtEnd(target) {
+      time = clip.duration
+    } else if wasPlaying {
+      resume()
+    }
   }
 
   // MARK: - Sequence
