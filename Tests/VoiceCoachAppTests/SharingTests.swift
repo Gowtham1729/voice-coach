@@ -9,7 +9,7 @@
   @Suite("Sharing a recording")
   @MainActor
   struct SharingTests {
-    @Test("The prompt is exactly the visible question and measurements of the opened recording")
+    @Test("Preview and copy use one prompt with only the opened recording’s measurements")
     func oneRecording() throws {
       let take = CoreTestFixtures.session(words: ["PrivateTranscript"]).replacingSavedTarget(
         TargetFocus(

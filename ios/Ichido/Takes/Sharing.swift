@@ -52,28 +52,33 @@ struct FeedbackPrompt {
 
 private struct FeedbackCard: View {
   let prompt: FeedbackPrompt
-  @State private var copied = false
+  @State private var copiedAt: Date?
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text(prompt.question)
-      Text(prompt.measurements)
-        .font(.subheadline.monospacedDigit())
-        .foregroundStyle(Studio.secondary)
+    let copied = copiedAt != nil
+    let nextStep = "Open your AI chat and paste the prompt."
+    VStack(alignment: .leading, spacing: 12) {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(copied ? nextStep : "Paste this prompt into an AI chat for a speaking drill.")
+        Text("Measurements only. No audio or transcript.")
+          .font(.subheadline)
+          .foregroundStyle(Studio.secondary)
+      }
+      .fixedSize(horizontal: false, vertical: true)
       DockButton(
-        title: copied ? "Prompt copied" : "Copy prompt", symbol: copied ? "checkmark" : "doc.on.doc"
+        title: copied ? "Copied" : "Copy prompt", symbol: copied ? "checkmark" : "doc.on.doc"
       ) {
         prompt.copy()
-        copied = true
-        UIAccessibility.post(notification: .announcement, argument: "Prompt copied")
+        copiedAt = .now
+        UIAccessibility.post(notification: .announcement, argument: "Prompt copied. \(nextStep)")
       }
       .accessibilityHint(
         "Copies just the request and measurements to this iPhone’s clipboard for five minutes."
       )
-      .task(id: copied) {
+      .task(id: copiedAt) {
         guard copied else { return }
-        try? await Task.sleep(for: .seconds(2))
-        copied = false
+        try? await Task.sleep(for: .seconds(3))
+        if !Task.isCancelled { copiedAt = nil }
       }
     }
     .padding(.vertical, 4)
@@ -215,12 +220,13 @@ struct ShareTakeSheet: View {
         if let prompt {
           Section {
             FeedbackCard(prompt: prompt)
-          } header: {
-            Eyebrow("Prompt for an AI chat")
+            DisclosureGroup("Preview prompt") {
+              Text(verbatim: prompt.text)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+            }
           } footer: {
-            Footnote(
-              "Only this text goes to your iPhone’s clipboard for 5 minutes. Apps may keep what you paste."
-            )
+            Footnote("5 minutes on this iPhone’s clipboard. Apps may keep what you paste.")
           }
         }
         Section {

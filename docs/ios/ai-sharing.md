@@ -25,13 +25,17 @@ Product Design audit with the synthetic Sample practices scenario on an iPhone 1
 
 ## Decision and implementation plan
 
-1. In the existing sheet, put **AI feedback** first. Show the exact prompt inline, a brief privacy note and one prominent **Copy prompt** action. Use the phone’s native scrolling layout, scalable labels and an announced copy confirmation. Only that tap writes text to the [local clipboard with an expiration](https://developer.apple.com/documentation/uikit/uipasteboard/optionskey). The learner chooses a chat, pastes, reviews and sends. Ichido opens no destination and makes no request.
+1. Lead with **Copy prompt** and a short explanation of the speaking drill. State “Measurements only. No audio or transcript.” **Preview prompt** starts collapsed and reveals the exact text on demand. Only **Copy prompt** writes to the [local clipboard](https://developer.apple.com/documentation/uikit/uipasteboard/optionskey) for five minutes. **Copied** briefly confirms the tap and tells the learner to paste in their AI chat. Ichido opens no destination and makes no request.
 2. Use aggregate measurements from one complete, reliable recording, including how its ending level compares with its start. Even matched-word pacing would disclose something about a second clip. Leave it in Compare. Omit names, IDs, recognized text, audio, saved targets and reference data, including when words are hidden. Ask for one measured observation, a drill and a listening check. Allow audio only if separately attached and accessible. Ask the model to acknowledge uncertainty and avoid pronunciation, accent, fluency and health judgments.
 3. **Synthetic example.** A 5 s recording has a single 800 ms pause. An illustrative answer could be “The pause may be intentional. Try the same line twice, shortening just that pause the second time. Which version makes the next idea easier to follow?” No recipient was contacted.
 4. **Fallback.** Plain text works without a Share extension, file support or an audio plan. For more detail, deliberately choose one file, save to Files and attach inside a compatible chat. State that Report can expose words. With words hidden, omit Report and require a second tap for audio. Keep the chart available. Avoid a bundle or automatic reference comparison, which would disclose another clip and depend on mixed-file support.
 5. Add focused iPhone tests for the payload, exclusions, missing measurements and quality gates. Check copy, file selection, cancellation, hidden words, light, dark and large text on one simulator with synthetic data. Stop at the system interface. Physical devices, actual receivers and AI output stay unverified.
 
 ## Verification
+
+For the simplified sheet on [PR 160](https://github.com/Gowtham1729/voice-coach/pull/160), check that opening Share and toggling Preview leave the clipboard unchanged. Verify that the collapsed sheet conceals the question and numbers, including from accessibility labels. Compare the expanded text with the copied text, then check the confirmation and its return to **Copy prompt**. Repeat with words hidden.
+
+The results and screenshots below cover the earlier, always-visible prompt at `4a8f222`.
 
 All four [SharingTests](../../Tests/VoiceCoachAppTests/SharingTests.swift) passed with Xcode 27.3, `-jobs 2` and `-only-testing:IchidoTests/SharingTests`. The same iPhone 17 simulator on iOS 27.3 ran the synthetic scenario.
 
