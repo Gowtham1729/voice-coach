@@ -8,7 +8,7 @@ struct RecordAudioControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
     StaticControlConfiguration(kind: "com.gowtham1729.ichido.record-audio") {
       ControlWidgetButton(action: RecordAudioIntent()) {
-        Label("Record app audio", image: "AppAudio")
+        Label("Record app audio", image: .appAudio)
       }
     }
     .displayName("Record app audio")
