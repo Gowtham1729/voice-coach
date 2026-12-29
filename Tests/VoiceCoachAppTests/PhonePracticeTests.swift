@@ -1120,6 +1120,30 @@
       return task
     }
 
+    @Test("Smart Titles shows only the current issue and stays quiet when off or ready")
+    func settingsDetail() {
+      func detail(
+        _ status: SmartTitleGenerator.Status?, enabled: Bool = true, hidesWords: Bool = false
+      ) -> String? {
+        SmartTitlesRow.detail(for: status, enabled: enabled, hidesWords: hidesWords)
+      }
+
+      #expect(detail(nil) == nil)
+      #expect(detail(.available) == nil)
+      #expect(detail(.modelNotReady, enabled: false) == nil)
+      #expect(detail(.available, enabled: false, hidesWords: true) == nil)
+
+      let paused = "Paused while words are hidden in Library."
+      #expect(detail(.available, hidesWords: true) == paused)
+      #expect(detail(.appleIntelligenceNotEnabled, hidesWords: true) == paused)
+
+      #expect(detail(.modelNotReady) == "Apple Intelligence isn’t ready yet.")
+      #expect(
+        detail(.appleIntelligenceNotEnabled) == "Turn on Apple Intelligence in iPhone Settings.")
+      #expect(detail(.deviceNotEligible) == "This iPhone doesn’t support Apple Intelligence.")
+      #expect(detail(.unavailable) == "Apple Intelligence is unavailable.")
+    }
+
     @Test("Only a preparing model gets a bounded wait")
     func readiness() async {
       var waits = 0

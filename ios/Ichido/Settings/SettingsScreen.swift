@@ -18,7 +18,7 @@ struct SettingsScreen: View {
   }
 }
 
-private struct SmartTitlesRow: View {
+struct SmartTitlesRow: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.scenePhase) private var phase
   @AppStorage(AutoTitlePreference.storageKey) private var enabled = AutoTitlePreference.default
@@ -27,14 +27,11 @@ private struct SmartTitlesRow: View {
 
   var body: some View {
     Toggle(isOn: $enabled) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Smart Titles").foregroundStyle(Studio.ink)
-        if let detail {
-          Text(detail).font(.subheadline).foregroundStyle(Studio.secondary)
-        }
-      }
-      .fixedSize(horizontal: false, vertical: true)
+      let detail = Self.detail(for: status, enabled: enabled, hidesWords: hidesWords)
+      RowLabel(title: "Smart Titles", detail: detail, symbol: "text.quote")
+        .fixedSize(horizontal: false, vertical: true)
     }
+    .frame(minHeight: 44)
     .onChange(of: enabled) {
       if !enabled { model.cancelPendingTitles() }
     }
@@ -48,15 +45,17 @@ private struct SmartTitlesRow: View {
     }
   }
 
-  private var detail: String? {
+  static func detail(
+    for status: SmartTitleGenerator.Status?, enabled: Bool, hidesWords: Bool
+  ) -> String? {
     guard enabled, let status else { return nil }
-    if hidesWords { return "Paused while Library words are hidden" }
+    if hidesWords { return "Paused while words are hidden in Library." }
     switch status {
     case .available: return nil
-    case .modelNotReady: return "Preparing"
-    case .appleIntelligenceNotEnabled: return "Turn on Apple Intelligence in Settings"
-    case .deviceNotEligible: return "Unsupported on this iPhone"
-    case .unavailable: return "Unavailable"
+    case .modelNotReady: return "Apple Intelligence isn’t ready yet."
+    case .appleIntelligenceNotEnabled: return "Turn on Apple Intelligence in iPhone Settings."
+    case .deviceNotEligible: return "This iPhone doesn’t support Apple Intelligence."
+    case .unavailable: return "Apple Intelligence is unavailable."
     }
   }
 }
