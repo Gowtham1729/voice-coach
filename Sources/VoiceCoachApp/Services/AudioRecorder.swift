@@ -12,6 +12,8 @@ protocol AudioRecording: AnyObject {
   func stop()
   func peakLevel() -> Float
   func play(url: URL, from time: TimeInterval) throws
+  /// Plays one part of a file and finishes at its end.
+  func play(url: URL, from start: TimeInterval, to end: TimeInterval) throws
   func pausePlayback()
   func stopPlayback()
   func seek(to time: TimeInterval)
@@ -37,6 +39,9 @@ extension AudioRecording {
     set {}
   }
   func releaseSession() {}
+  func play(url: URL, from start: TimeInterval, to end: TimeInterval) throws {
+    try play(url: url, from: start)
+  }
 
   func play(url: URL) throws {
     try play(url: url, from: 0)
@@ -48,6 +53,10 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
 {
   private var recorder: AVAudioRecorder?
   private var player: AVAudioPlayer?
+  #if os(iOS)
+    /// Plays instead of `player` when only a part of a file is wanted.
+    private var part: PartPlayer?
+  #endif
   var onPlaybackFinished: (() -> Void)?
   var onRecordingInterrupted: (() -> Void)?
   var onPlaybackInterrupted: (() -> Void)?
@@ -58,7 +67,12 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
   var recordedTime: TimeInterval? { recorder?.currentTime ?? 0 }
 
   var currentTime: TimeInterval {
-    get { player?.currentTime ?? 0 }
+    get {
+      #if os(iOS)
+        if let part { return part.currentTime }
+      #endif
+      return player?.currentTime ?? 0
+    }
     set { player?.currentTime = newValue }
   }
   var playbackVolume: Float = 1 {
@@ -103,15 +117,25 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
         onSystemStop()
       } else if wasRecording {
         onRecordingInterrupted?()
-      } else if player != nil {
+      } else if player != nil || part != nil {
         onPlaybackInterrupted?()
       }
     }
 
     func releaseSession() {
-      guard recorder == nil, player?.isPlaying != true else { return }
+      guard recorder == nil, player?.isPlaying != true, part?.isPlaying != true else { return }
       try? AVAudioSession.sharedInstance().setActive(
         false, options: .notifyOthersOnDeactivation)
+    }
+
+    func play(url: URL, from start: TimeInterval, to end: TimeInterval) throws {
+      try activateSession(recording: false)
+      stopPlayback()
+      let part = try PartPlayer(url: url, from: start, to: end)
+      part.onFinished = { [weak self] in self?.onPlaybackFinished?() }
+      part.onOutputLost = { [weak self] in self?.stopForSystem() }
+      try part.play()
+      self.part = part
     }
 
     /// Recording uses the iPhone's own microphone, so AirPods keep full-quality playback.
@@ -165,6 +189,8 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
   func play(url: URL, from time: TimeInterval = 0) throws {
     #if os(iOS)
       try activateSession(recording: false)
+      part?.stop()
+      part = nil
     #endif
     if player == nil || player?.url != url {
       player = try AVAudioPlayer(contentsOf: url)
@@ -186,15 +212,28 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
   }
 
   func pausePlayback() {
+    #if os(iOS)
+      part?.stop()
+    #endif
     player?.pause()
   }
 
   func stopPlayback() {
+    #if os(iOS)
+      part?.stop()
+      part = nil
+    #endif
     player?.stop()
     player = nil
   }
 
   func seek(to time: TimeInterval) {
+    #if os(iOS)
+      if let part {
+        do { try part.seek(to: time) } catch { onPlaybackFinished?() }
+        return
+      }
+    #endif
     guard let player else { return }
     let target = max(0, min(time, player.duration))
     player.currentTime = target

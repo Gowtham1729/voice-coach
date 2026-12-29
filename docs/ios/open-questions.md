@@ -14,7 +14,8 @@ The simulator has no real microphone, headphones, calls, speech recognition or s
 6. **Speech recognition.** Download a language, retry a missing transcript, then transcribe again in another language.
 7. **Files and Photos.** Open a long clip from iCloud and a video from Photos.
 8. **VoiceOver, Reduce Motion and Reduce Transparency.** Record, play and open an older recording, then step through a chart.
-9. **Learners.** Six people try the five tasks in the last row of the table without help. Aim for five of six on each.
+9. **Cutting a phrase.** Play a selection that ends right before another word, on the speaker and on Bluetooth headphones. Nothing of that word should be heard. Unplug the headphones while it plays and while dragging along it. It must stay silent on the speaker. In a 90 second clip, does anyone find the slower drag without a hint?
+10. **Learners.** Six people try the five tasks in the last row of the table without help. Aim for five of six on each.
 
 ## With the first working build
 

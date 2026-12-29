@@ -51,6 +51,26 @@ extension AppModel {
     try? clipStore.write(clip)
   }
 
+  /// Looks for phrases in the open clip, which can be cut and saved in the meantime. What it finds
+  /// is only added to the draft. Saving, leaving and opening another clip cancel it, and then
+  /// nothing it finds counts.
+  func findPhrases(in id: UUID) async {
+    guard !Task.isCancelled, let draft = mimicDraft, draft.id == id, draft.transcription == nil
+    else { return }
+    mimicIsFindingPhrases = true
+    // The clip can be cut by ear when recognition fails or finds no words.
+    let outcome = try? await transcribeForAnalysis(
+      url: draft.url, engine: transcriptionEngine,
+      locale: draft.transcriptionLocaleIdentifier.map(Locale.init(identifier:)))
+    guard !Task.isCancelled, mimicDraft?.id == id else { return }
+    mimicIsFindingPhrases = false
+    if let notice = outcome?.notice { transcriptionNotice = notice }
+    guard let transcription = outcome?.transcription else { return }
+    mimicDraft?.transcription = transcription
+    noteClipTranscription(transcription, at: draft.url)
+  }
+
+  /// Kept with the clip, so its phrases are there at once when it is opened again.
   func noteClipTranscription(_ transcription: TranscriptionResult?, at url: URL) {
     guard let transcription, let id = clipStore.id(of: url) else { return }
     updateClip(id) { $0.transcription = transcription }
@@ -73,8 +93,6 @@ extension AppModel {
     guard let draft = mimicDraft,
       let clip = workingClips.first(where: { $0.id == clipStore.id(of: draft.url) })
     else { return cancelMimicPreparation() }
-    // Cancelling deletes the clip of an open draft, and this one has to be marked first.
-    mimicDraft = nil
     cancelMimicPreparation()
     removeFinished(clip)
   }
@@ -154,10 +172,7 @@ extension AppModel {
 
   /// Closes Choose a phrase without deleting a clip that can still be used.
   func leaveClip() {
-    if openClip != nil {
-      keepClips()
-      mimicDraft = nil
-    }
+    if openClip != nil { keepClips() }
     openClipID = nil
     cancelMimicPreparation()
   }
@@ -198,10 +213,7 @@ extension AppModel {
   }
 
   func deleteClip(_ id: UUID) {
-    if openClipID == id {
-      mimicDraft = nil
-      cancelMimicPreparation()
-    }
+    if openClipID == id { cancelMimicPreparation() }
     if clipStore.remove(id) {
       forgetClip(id)
     } else {

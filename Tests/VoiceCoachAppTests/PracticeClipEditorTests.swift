@@ -63,6 +63,40 @@ struct PracticeClipEditorTests {
     #expect(editor.activeSelection.start == 9)
   }
 
+  @Test("Phrases that arrive late leave the range alone, and an edited range can be returned to")
+  func latePhrases() {
+    var editor = PracticeClipEditor(duration: 10)
+    #expect(!editor.customIsEdited)
+    editor.setBoundary(-1, isStart: true)
+    #expect(!editor.customIsEdited)
+    editor.setBoundary(2.5, isStart: true)
+    let own = editor.activeSelection
+    editor.offer(clips)
+    #expect(editor.clips.count == 2 && editor.activeSelection == own && editor.activeID == nil)
+    editor.select(2)
+    editor.setBoundary(5, isStart: false)
+    #expect(editor.custom == own && editor.customIsEdited)
+    editor.returnToCustomClip()
+    #expect(editor.activeSelection == own && editor.creationSelections == [own])
+    editor.select(2)
+    #expect(editor.activeSelection.end == 5)
+
+    // Only the first phrases count, so rows never change under a finger.
+    editor.offer([])
+    #expect(editor.clips.count == 2)
+  }
+
+  @Test("Two handles that touch still make a valid selection", arguments: [4.4, 8.3, 10])
+  func touchingHandles(end: Double) {
+    var editor = PracticeClipEditor(duration: 10)
+    editor.setBoundary(end, isStart: false)
+    editor.setBoundary(end, isStart: true)
+    #expect(editor.activeSelection.isValid(in: 10))
+    editor.setBoundary(0, isStart: true)
+    editor.setBoundary(0, isStart: false)
+    #expect(editor.activeSelection.end == 1 && editor.activeSelection.isValid(in: 10))
+  }
+
   #if os(iOS)
     @MainActor
     @Test("Phone phrase selection is exclusive and plays exactly the edited selection")

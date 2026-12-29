@@ -4,6 +4,7 @@
   import Observation
   import SwiftUI
   import Testing
+  import UIKit
   import VoiceCoachCore
   import VoiceCoachSession
 
@@ -119,10 +120,234 @@
     func excerpt() {
       let player = SoundPlayer(output: output)
       player.toggle([.word(0.5...0.8, in: reference)], label: "word")
-      #expect(output.startTimes == [0.35])
-      output.currentTime = 0.96
-      player.tick()
+      #expect(output.startTimes == [0.35] && output.endTimes == [player.current?.end])
+      output.finishPlayback()
       #expect(!player.isPlaying)
+    }
+
+    @Test("A selection pauses, resumes and is searched without leaving its range")
+    func selection() {
+      let player = SoundPlayer(output: output)
+      let part = SoundItem(clip: take, range: 0.5...1.5)
+      player.toggle(part: part, label: "selection")
+      #expect(output.startTimes == [0.5] && player.isPlaying)
+      output.currentTime = 0.9
+      player.toggle(part: part, label: "selection")
+      #expect(!player.isPlaying && player.time == 0.9 && player.label == "selection")
+      player.toggle(part: part, label: "selection")
+      #expect(output.startTimes.last == 0.9)
+
+      player.seek(to: 0.1)
+      #expect(player.isPlaying && player.time == 0.5 && output.currentTime == 0.5)
+      player.seek(to: 2.4)
+      #expect(player.time < 1.5 && player.current == part)
+      #expect(output.endTimes.allSatisfy { $0 == 1.5 })
+      output.finishPlayback()
+      #expect(player.current == nil && player.label == nil)
+
+      // Paused at its end, it starts again. Another range never resumes the old one.
+      player.toggle(part: part, label: "selection")
+      player.pause()
+      player.seek(to: 2.4)
+      #expect(!player.isPlaying && player.current == part)
+      player.toggle(part: part, label: "selection")
+      #expect(output.startTimes.last == 0.5)
+      player.toggle(part: SoundItem(clip: take, range: 0.7...2), label: "selection")
+      #expect(output.startTimes.last == 0.7 && player.current?.end == 2)
+      player.toggle(take)
+      #expect(player.current?.range == nil && player.label == nil)
+      #expect(output.startTimes.last == 0)
+    }
+
+    @Test(
+      "Dragging a playing selection past its end and back keeps it, and nothing plays meanwhile")
+    func heldPlayhead() {
+      let player = SoundPlayer(output: output)
+      let part = SoundItem(clip: take, range: 0.5...1.5)
+      func drag(to times: [Double]) {
+        for time in times {
+          player.hold()
+          player.seek(to: time)
+          player.tick()
+        }
+        player.letGo()
+      }
+      player.toggle(part: part, label: "selection")
+      let started = output.startTimes.count
+      player.hold()
+      player.seek(to: 9)
+      #expect(player.current == part && output.startTimes.count == started)
+      player.seek(to: 1)
+      player.letGo()
+      #expect(player.isPlaying && player.current == part && output.startTimes.last == 1)
+
+      drag(to: [1.2, 9])
+      #expect(player.current == nil && !player.isPlaying)
+      #expect(output.startTimes.count == started + 1)
+      // At rest or paused, a drag stays silent.
+      drag(to: [1])
+      player.toggle(part: part, label: "selection")
+      player.pause()
+      drag(to: [1.1])
+      #expect(!player.isPlaying && player.time == 1.1)
+      #expect(output.startTimes.count == started + 2)
+    }
+
+    @Test("Where the playhead was left never changes what a play button plays")
+    func selectionScope() {
+      let player = SoundPlayer(output: output)
+      let selection = SoundItem(clip: take, range: 0.5...1.5)
+      func playSelection() { player.toggle(part: selection, label: "selection") }
+
+      // Put outside the selection at rest, which is silent.
+      player.seek(take, to: 1.8)
+      #expect(!player.isPlaying && output.startTimes.isEmpty && player.time == 1.8)
+      playSelection()
+      #expect(player.current == selection && output.startTimes == [0.5] && output.endTimes == [1.5])
+
+      // Paused, a touch outside stays inside, and it goes on from there.
+      player.pause()
+      player.seek(to: 0.1)
+      #expect(!player.isPlaying && player.time == 0.5 && player.current == selection)
+      playSelection()
+      #expect(output.startTimes == [0.5, 0.5] && output.endTimes == [1.5, 1.5])
+
+      // Only its own button plays the clip, and the selection starts over after it.
+      player.toggle(take)
+      #expect(player.isPlaying(take) && output.startTimes.last == 0 && output.endTimes.count == 2)
+      player.seek(to: 1.9)
+      #expect(player.time == 1.9)
+      playSelection()
+      #expect(player.current == selection && output.startTimes.last == 0.5)
+      #expect(output.endTimes == [1.5, 1.5, 1.5])
+    }
+
+    @Test("A handle moves slower away from the waveform, and never by moving only up or down")
+    func handleSpeed() {
+      var drag = HandleDrag(touch: CGPoint(x: 100, y: 50), value: 30)
+      func move(_ x: CGFloat, _ y: CGFloat) -> Double {
+        drag.move(to: CGPoint(x: x, y: y), secondsPerPoint: 0.3)
+        return drag.value
+      }
+      #expect(abs(move(110, 60) - 33) < 1e-9)
+      for y in [100, 150, 400, -200, 50] as [CGFloat] { #expect(abs(move(110, y) - 33) < 1e-9) }
+      _ = move(110, 250)
+      #expect(abs(move(120, 250) - 33.3) < 1e-9)
+      // Back at the waveform the edge stays, and full speed applies only from here.
+      #expect(abs(move(120, 50) - 33.3) < 1e-9)
+      #expect(abs(move(110, 50) - 30.3) < 1e-9)
+    }
+
+    @Test("A drag the system takes away leaves the sound paused where it was")
+    func cancelledDrag() {
+      let player = SoundPlayer(output: output)
+      player.toggle(part: SoundItem(clip: take, range: 0.5...1.5), label: "selection")
+      var ends: [CGFloat] = []
+      let drag = SidewaysPan(
+        onChanged: {
+          player.hold()
+          player.seek(to: $0)
+        },
+        onEnded: { ends.append($0) }, onCancelled: { player.pause() })
+      for lost in [UIGestureRecognizer.State.cancelled, .failed] {
+        player.resume()
+        let started = output.startTimes.count
+        drag.report(.began, at: 0.8)
+        drag.report(.changed, at: 1.2)
+        drag.report(lost, at: 1.3)
+        player.letGo()
+        #expect(!player.isPlaying && player.time == 1.2 && player.label == "selection")
+        #expect(output.startTimes.count == started && ends.isEmpty)
+      }
+      // Charts have no sound to hold, so there a lost drag still ends.
+      SidewaysPan(onChanged: { _ in }, onEnded: { ends.append($0) }).report(.cancelled, at: 2)
+      #expect(ends == [2])
+    }
+
+    @Test("A part ends at its last sample while the app is too busy to stop it")
+    func exactEnd() throws {
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).wav")
+      defer { try? FileManager.default.removeItem(at: url) }
+      let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+      func buffer(_ frames: AVAudioFrameCount) throws -> AVAudioPCMBuffer {
+        try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+      }
+      // Positive only inside the part, so one neighbouring sample would show.
+      let range = 12_000..<60_001
+      let source = try buffer(96_000)
+      source.frameLength = 96_000
+      for index in 0..<96_000 {
+        source.floatChannelData![0][index] = range.contains(index) ? 0.5 : -0.5
+      }
+      do {
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        try file.write(from: source)
+      }
+
+      let engine = AVAudioEngine()
+      try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4_096)
+      let part = try PartPlayer(
+        url: url, from: Double(range.lowerBound) / 48_000, to: Double(range.upperBound) / 48_000,
+        engine: engine)
+      try part.play()
+      // Nothing returns to the main thread in between, like a stalled screen.
+      var heard: [Float] = []
+      let output = try buffer(4_096)
+      while heard.count < 90_000 {
+        #expect(try engine.renderOffline(4_096, to: output) == .success)
+        heard += UnsafeBufferPointer(
+          start: output.floatChannelData![0], count: Int(output.frameLength))
+      }
+      #expect(heard.count { $0 > 0 } == range.count)
+      #expect(!heard.contains { $0 < 0 })
+      #expect(heard.dropFirst(range.count).allSatisfy { $0 == 0 })
+      part.stop()
+    }
+
+    @Test(
+      "A part whose output is gone stops for good and doesn't count as finished",
+      arguments: [.AVAudioEngineConfigurationChange, AVAudioSession.routeChangeNotification])
+    func lostOutput(_ name: Notification.Name) async throws {
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).wav")
+      defer { try? FileManager.default.removeItem(at: url) }
+      try FakeAudio.writeTone(to: url, seconds: 2)
+      let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+      let engine = AVAudioEngine()
+      try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1_024)
+      let part = try PartPlayer(url: url, from: 0.2, to: 1.8, engine: engine)
+      var events: [String] = []
+      part.onFinished = { events.append("finished") }
+      part.onOutputLost = { events.append("lost") }
+      func post(_ reason: AVAudioSession.RouteChangeReason) {
+        NotificationCenter.default.post(
+          name: name, object: engine,
+          userInfo: [AVAudioSessionRouteChangeReasonKey: reason.rawValue])
+      }
+      try part.play()
+      if name == AVAudioSession.routeChangeNotification {
+        post(.newDeviceAvailable)
+        #expect(engine.isRunning)
+        post(.oldDeviceUnavailable)
+        // Already silent, before the main thread gets to it.
+        #expect(!engine.isRunning)
+      } else {
+        post(.unknown)
+      }
+      for _ in 0..<200 where part.isPlaying { try await Task.sleep(for: .milliseconds(5)) }
+      try await Task.sleep(for: .milliseconds(50))
+      #expect(!part.isPlaying && !engine.isRunning && events == ["lost"])
+    }
+
+    @Test("Losing the output ends a pair of words. The second one doesn't start")
+    func lostOutputInPair() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.player.toggle(
+        [.word(0.5...0.8, in: reference), .word(0.6...0.9, in: take)], label: "pair")
+      phone.audio.onSystemStop?()
+      #expect(phone.player.current == nil && phone.player.label == nil && !phone.player.isPlaying)
+      phone.audio.finishPlayback()
+      #expect(phone.audio.played == [reference.url])
     }
   }
 
@@ -1375,9 +1600,14 @@
         let task = try #require(model.pendingTitles[id])
         try await phone.until { _ in suggestion.reply != nil }
         var expected = try #require(phone.store.load().first { $0.id == id })
-        #expect(expected.name == "Trains leave after sunset.")
-        #expect(suggestion.transcript == (adjusted ? SamplePractice.text : expected.name))
-        #expect(suggestion.transcript == expected.mimicReference?.take.transcription?.text)
+        let transcript = adjusted ? SamplePractice.text : "Trains leave after sunset."
+        let source: TakeSource = adjusted ? .importedAudio : .systemAudio
+        let reference = try #require(expected.mimicReference)
+        #expect(expected.name == transcript)
+        #expect(reference.sourceName == transcript)
+        #expect(reference.take.source == source)
+        #expect(reference.take.transcription?.text == transcript)
+        #expect(suggestion.transcript == transcript)
         #expect(model.mimicDraft == nil && model.workingClips.isEmpty)
 
         expected.name = "Evening Train Schedule"
@@ -1508,7 +1738,10 @@
     init(
       root: URL? = nil, capture: any SystemAudioCapturing = NoSystemAudioCapture(),
       titleStatus: @escaping @MainActor () -> SmartTitleGenerator.Status = { .available },
-      suggestTitle: @escaping @Sendable (String) async -> String? = { _ in nil }
+      suggestTitle: @escaping @Sendable (String) async -> String? = { _ in nil },
+      transcribe: @escaping @Sendable (URL) async throws -> TranscriptionResult = { _ in
+        SamplePractice.transcription
+      }
     ) throws {
       self.root =
         root ?? FileManager.default.temporaryDirectory.appendingPathComponent("phone-\(UUID())")
@@ -1519,8 +1752,8 @@
           sessionChatResponder: LocalSessionChatResponder(),
           titleStatus: titleStatus,
           suggestTitle: suggestTitle,
-          transcribe: { _, _, _ in
-            TranscriptionOutcome(result: SamplePractice.transcription, engine: .system)
+          transcribe: { url, _, _ in
+            TranscriptionOutcome(result: try await transcribe(url), engine: .system)
           }))
       player = SoundPlayer(output: audio)
       if model.sessions.isEmpty {
@@ -1665,6 +1898,7 @@
     private(set) var recordings: [URL] = []
     private(set) var played: [URL] = []
     private(set) var startTimes: [TimeInterval] = []
+    private(set) var endTimes: [TimeInterval] = []
 
     func start(url: URL) throws {
       try Self.writeTone(to: url, amplitude: amplitude)
@@ -1679,6 +1913,10 @@
       played.append(url)
       startTimes.append(time)
       currentTime = time
+    }
+    func play(url: URL, from start: TimeInterval, to end: TimeInterval) throws {
+      try play(url: url, from: start)
+      endTimes.append(end)
     }
     func pausePlayback() {}
     func stopPlayback() {}

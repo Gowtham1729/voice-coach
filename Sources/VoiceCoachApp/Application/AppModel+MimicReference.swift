@@ -36,7 +36,8 @@ extension AppModel {
     isRequestingPermission = true
     clearError()
     toastMessage = nil
-    systemAudioCapture.requestStart(url: staged) { [weak self, capture = systemAudioCapture] result in
+    systemAudioCapture.requestStart(url: staged) {
+      [weak self, capture = systemAudioCapture] result in
       // A cancelled request no longer owns `mimicPreparationID`. Tear its tap down
       // unless a newer capture has since taken over the shared service.
       guard let self, self.mimicPreparationID == id else {
@@ -146,7 +147,8 @@ extension AppModel {
     mimicReferenceCaptureTimer = nil
   }
 
-  /// Prepare phrases before creating any library entry.
+  /// Opens a clip before creating any library entry. On iPhone it can be cut right away, and the
+  /// task goes on to look for phrases in it. The Mac app looks for them first.
   @discardableResult
   func presentMimicDraft(
     id: UUID, url: URL, sourceName: String, source: TakeSource,
@@ -154,95 +156,107 @@ extension AppModel {
   ) -> Task<Void, Never> {
     mimicIsPreparing = true
     clearError()
-    let engine = transcriptionEngine
-    let locale = newSessionTranscriptionLocale
     let task = Task {
-      defer {
-        if mimicPreparationID == id {
-          mimicIsPreparing = false
-          mimicIsFindingPhrases = false
-          mimicPreparationTask = nil
-          clearMimicReferenceCaptureMeters()
-        }
+      await openMimicDraft(
+        id: id, url: url, sourceName: sourceName, source: source, transcription: transcription)
+      #if os(iOS)
+        await findPhrases(in: id)
+      #endif
+    }
+    mimicPreparationTask = task
+    return task
+  }
+
+  private func openMimicDraft(
+    id: UUID, url: URL, sourceName: String, source: TakeSource,
+    transcription: TranscriptionResult?
+  ) async {
+    let locale = newSessionTranscriptionLocale
+    defer {
+      if mimicPreparationID == id {
+        mimicIsPreparing = false
+        mimicIsFindingPhrases = false
+        clearMimicReferenceCaptureMeters()
       }
-      do {
-        let overview = try await Task.detached(priority: .userInitiated) {
-          try AudioImportService.waveform(from: url)
-        }.value
-        guard mimicPreparationID == id else {
-          abandonStagedClip(at: url)
-          return
+    }
+    do {
+      let overview = try await Task.detached(priority: .userInitiated) {
+        try AudioImportService.waveform(from: url)
+      }.value
+      guard mimicPreparationID == id else {
+        abandonStagedClip(at: url)
+        return
+      }
+      guard overview.duration >= PracticeClipSelection.minimumDuration else {
+        removeStagedClip(at: url)
+        let fromMenuBar = hasMenuBarReference
+        hasMenuBarReference = false
+        mimicIsPreparing = false
+        mimicIsFindingPhrases = false
+        mimicPreparationTask = nil
+        mimicPreparationID = nil
+        clearMimicReferenceCaptureMeters()
+        let message = "Use a clip of at least one second."
+        if fromMenuBar {
+          presentCaptureError(title: "Clip too short", message: message)
+        } else {
+          presentError(title: "Clip too short", message: message)
         }
-        guard overview.duration >= PracticeClipSelection.minimumDuration else {
-          removeStagedClip(at: url)
-          let fromMenuBar = hasMenuBarReference
-          hasMenuBarReference = false
-          mimicIsPreparing = false
-          mimicIsFindingPhrases = false
-          mimicPreparationTask = nil
-          mimicPreparationID = nil
-          clearMimicReferenceCaptureMeters()
-          let message = "Use a clip of at least one second."
-          if fromMenuBar {
-            presentCaptureError(title: "Clip too short", message: message)
-          } else {
-            presentError(title: "Clip too short", message: message)
-          }
-          return
-        }
-        guard overview.peaks.contains(where: { $0 > 1e-4 }) else {
-          removeStagedClip(at: url)
-          throw AnalysisError.silentRecording
-        }
-        noteClipIsReady(at: url)
+        return
+      }
+      guard overview.peaks.contains(where: { $0 > 1e-4 }) else {
+        removeStagedClip(at: url)
+        throw AnalysisError.silentRecording
+      }
+      noteClipIsReady(at: url)
+      #if os(iOS)
+        let recognized = transcription
+        noteClipTranscription(recognized, at: url)
+      #else
         var recognized = transcription
-        var notice: String?
         if recognized == nil {
           mimicIsFindingPhrases = true
           // Valid audio remains available for manual selection if speech recognition fails.
-          let outcome = try? await transcribeForAnalysis(url: url, engine: engine, locale: locale)
+          let outcome = try? await transcribeForAnalysis(
+            url: url, engine: transcriptionEngine, locale: locale)
           recognized = outcome?.transcription
-          notice = outcome?.notice
+          try Task.checkCancellation()
+          guard mimicPreparationID == id else {
+            abandonStagedClip(at: url)
+            return
+          }
+          if let notice = outcome?.notice { transcriptionNotice = notice }
         }
-        try Task.checkCancellation()
-        guard mimicPreparationID == id else {
-          abandonStagedClip(at: url)
-          return
-        }
-        if let notice { transcriptionNotice = notice }
-        noteClipTranscription(recognized, at: url)
-        mimicDraft = MimicReferenceDraft(
-          id: id,
-          url: url,
-          sourceName: sourceName,
-          duration: overview.duration,
-          peaks: overview.peaks,
-          source: source, transcription: recognized,
-          transcriptionLocaleIdentifier: recognized?.localeIdentifier ?? locale?.identifier
-        )
-      } catch {
-        abandonStagedClip(at: url)
-        if mimicPreparationID == id {
-          let fromMenuBar = hasMenuBarReference
-          hasMenuBarReference = false
-          mimicIsPreparing = false
-          mimicIsFindingPhrases = false
-          mimicPreparationTask = nil
-          mimicPreparationID = nil
-          clearMimicReferenceCaptureMeters()
-          if !(error is CancellationError) {
-            let title = "Couldn’t set up the reference"
-            let fallback = "Ichido couldn’t read the audio. Try another clip."
-            if fromMenuBar {
-              presentCaptureError(title: title, error: error, fallback: fallback)
-            } else {
-              presentError(title: title, error: error, fallback: fallback)
-            }
+      #endif
+      mimicDraft = MimicReferenceDraft(
+        id: id,
+        url: url,
+        sourceName: sourceName,
+        duration: overview.duration,
+        peaks: overview.peaks,
+        source: source, transcription: recognized,
+        transcriptionLocaleIdentifier: recognized?.localeIdentifier ?? locale?.identifier
+      )
+    } catch {
+      abandonStagedClip(at: url)
+      if mimicPreparationID == id {
+        let fromMenuBar = hasMenuBarReference
+        hasMenuBarReference = false
+        mimicIsPreparing = false
+        mimicIsFindingPhrases = false
+        mimicPreparationTask = nil
+        mimicPreparationID = nil
+        clearMimicReferenceCaptureMeters()
+        if !(error is CancellationError) {
+          let title = "Couldn’t set up the reference"
+          let fallback = "Ichido couldn’t read the audio. Try another clip."
+          if fromMenuBar {
+            presentCaptureError(title: title, error: error, fallback: fallback)
+          } else {
+            presentError(title: title, error: error, fallback: fallback)
           }
         }
       }
     }
-    mimicPreparationTask = task
-    return task
   }
 }

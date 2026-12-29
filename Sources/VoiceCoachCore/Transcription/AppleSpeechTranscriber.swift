@@ -140,7 +140,12 @@ public struct AppleSpeechTranscriber: Sendable {
       }
 
       do {
-        let lastSampleTime = try await analyzer.analyzeSequence(from: file)
+        // The analyzer doesn't notice a cancelled task by itself and would read the file to its end.
+        let lastSampleTime = try await withTaskCancellationHandler {
+          try await analyzer.analyzeSequence(from: file)
+        } onCancel: {
+          Task { await analyzer.cancelAndFinishNow() }
+        }
         if let lastSampleTime {
           try await analyzer.finalizeAndFinish(through: lastSampleTime)
         } else {

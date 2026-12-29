@@ -7,12 +7,15 @@ struct PracticeClipSelection: Equatable {
   var end: Double
 
   static let minimumDuration = 1.0
+  /// Two times exactly one second apart can differ by a little less.
+  private static let rounding = 1e-9
 
   var duration: Double { end - start }
 
   func isValid(in audioDuration: Double) -> Bool {
     audioDuration.isFinite && start.isFinite && end.isFinite
-      && start >= 0 && end <= audioDuration && duration >= Self.minimumDuration
+      && start >= 0 && end <= audioDuration
+      && duration >= Self.minimumDuration - Self.rounding
   }
 }
 
@@ -23,13 +26,15 @@ extension PracticeClipSelection {
 }
 
 struct PracticeClipEditor {
-  let clips: [SuggestedPracticeClip]
+  private(set) var clips: [SuggestedPracticeClip]
   let duration: Double
   private(set) var selectedIDs: Set<Int> = []
   private(set) var activeID: Int?
   private(set) var usesCustomClip = false
+  /// The range chosen by ear was moved, so it is worth returning to.
+  private(set) var customIsEdited = false
   private var adjusted: [Int: PracticeClipSelection] = [:]
-  private var custom: PracticeClipSelection
+  private(set) var custom: PracticeClipSelection
 
   init(clips: [SuggestedPracticeClip] = [], duration: Double = 0) {
     self.clips = clips
@@ -78,9 +83,19 @@ struct PracticeClipEditor {
   mutating func chooseCustomClip() {
     let current = activeSelection
     custom = PracticeClipSelection(phraseID: nil, start: current.start, end: current.end)
+    returnToCustomClip()
+  }
+
+  /// Back to the range chosen by ear, as it was left.
+  mutating func returnToCustomClip() {
     selectedIDs = []
     activeID = nil
     usesCustomClip = true
+  }
+
+  /// Adds phrases found while the clip was already being cut. The selection stays as it is.
+  mutating func offer(_ found: [SuggestedPracticeClip]) {
+    if clips.isEmpty { clips = found }
   }
 
   mutating func setBoundary(_ value: Double, isStart: Bool) {
@@ -102,6 +117,7 @@ struct PracticeClipEditor {
         adjusted[clip.id] = range
       }
     } else {
+      if range != custom { customIsEdited = true }
       custom = range
       usesCustomClip = true
     }

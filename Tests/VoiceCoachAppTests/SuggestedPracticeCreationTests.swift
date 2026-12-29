@@ -428,10 +428,37 @@ struct SuggestedPracticeCreationTests {
     let edited = try #require(
       practices.first { $0.mimicReference?.sourceStart == 0.3 }?.mimicReference)
     #expect(edited.sourceEnd == 1.6 && edited.take.transcription == fresh)
+    #expect(edited.sourceName == PracticeNaming.fromTranscript(fresh.text))
     #expect(abs(edited.take.result.metrics.duration - 1.3) < 0.001)
     let unchanged = try #require(
       practices.first { $0.mimicReference?.sourceStart == clips[1].start })
     #expect(unchanged.mimicReference?.take.transcription == clips[1].transcription)
+  }
+
+  @Test(
+    "An adjusted phrase without new words is rejected when none were heard, and saved without its old words when speech is unavailable",
+    arguments: [false, true])
+  func adjustedWithoutWords(unavailable: Bool) async throws {
+    let empty = TranscriptionResult(
+      text: "", words: [], localeIdentifier: "en_GB", engine: .system)
+    let (model, root, take) = try fixture(
+      transcriptionOutcome: empty, transcriptionError: unavailable ? .runtimeUnavailable : nil)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let draft = try #require(model.mimicDraft)
+    let phrase = try #require(model.suggestedPracticeClips.first)
+    let task = try #require(
+      model.createPracticeSessions(
+        draftID: draft.id,
+        selections: [PracticeClipSelection(phraseID: phrase.id, start: 0.3, end: 1.6)]))
+    await task.value
+    if unavailable {
+      let practice = try #require(model.store.load().first { $0.isMimic })
+      #expect(practice.name == draft.sourceName && practice.name != phrase.text)
+      #expect(practice.mimicReference?.take.transcription == nil && model.errorMessage == nil)
+    } else {
+      try expectOriginalOnly(model, take: take)
+      #expect(model.errorMessage != nil && model.mimicDraft?.id == draft.id)
+    }
   }
 
   @Test("Invalid edited ranges and duplicate choices cannot stage a batch")

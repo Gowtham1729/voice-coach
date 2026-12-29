@@ -215,6 +215,8 @@ struct InteractiveGraphOverlay: View {
   struct SidewaysPan: UIGestureRecognizerRepresentable {
     let onChanged: (CGFloat) -> Void
     let onEnded: (CGFloat) -> Void
+    /// The system took the drag away. Without this it counts as an end.
+    var onCancelled: (() -> Void)?
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
       func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
@@ -234,10 +236,14 @@ struct InteractiveGraphOverlay: View {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-      let x = context.converter.localLocation.x
-      switch recognizer.state {
+      report(recognizer.state, at: context.converter.localLocation.x)
+    }
+
+    func report(_ state: UIGestureRecognizer.State, at x: CGFloat) {
+      switch state {
       case .began, .changed: onChanged(x)
-      case .ended, .cancelled, .failed: onEnded(x)
+      case .ended: onEnded(x)
+      case .cancelled, .failed: if let onCancelled { onCancelled() } else { onEnded(x) }
       default: break
       }
     }
