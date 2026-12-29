@@ -67,7 +67,9 @@ private struct FeedbackCard: View {
         copied = true
         UIAccessibility.post(notification: .announcement, argument: "Prompt copied")
       }
-      .accessibilityHint("Copies just the text above on this iPhone for five minutes.")
+      .accessibilityHint(
+        "Copies just the request and measurements to this iPhone’s clipboard for five minutes."
+      )
       .task(id: copied) {
         guard copied else { return }
         try? await Task.sleep(for: .seconds(2))
@@ -214,10 +216,11 @@ struct ShareTakeSheet: View {
           Section {
             FeedbackCard(prompt: prompt)
           } header: {
-            Eyebrow("AI feedback")
+            Eyebrow("Prompt for an AI chat")
           } footer: {
             Footnote(
-              "Only this text is copied for 5 minutes. ChatGPT or Gemini may keep what you paste.")
+              "Only this text goes to your iPhone’s clipboard for 5 minutes. Apps may keep what you paste."
+            )
           }
         }
         Section {
