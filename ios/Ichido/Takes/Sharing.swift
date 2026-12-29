@@ -5,19 +5,28 @@ import UniformTypeIdentifiers
 import VoiceCoachCore
 import VoiceCoachSession
 
-/// Only aggregate measurements can reach the prompt, even when the practice has a reference.
-struct FeedbackPrompt {
-  let question = """
-    Give me a 10-second speaking drill and a replay cue. Cite one estimate or say if unsure. \
-    Use audio only if attached and audible. Don’t infer pronunciation, accent, fluency or health.
+/// Freeze one plain string for the share sheet, review and both copy actions.
+struct FeedbackPrompt: Sendable {
+  private static let request = """
+    Give me a 10-second speaking drill. Use only these estimates. In under 60 words, cite one \
+    supplied number with its unit, say what to try and explain what to listen for on replay when \
+    I repeat it. If evidence is weak, say so. Don’t infer pronunciation, accent, fluency or health.
     """
-  let measurements: String
-  var text: String { "\(question)\n\n\(measurements)" }
+  let text: String
+  var activityItems: [String] { [text] }
 
-  init?(_ metrics: VoiceMetrics, isPartial: Bool) {
-    guard !isPartial, CoachingPlanner.recording(current: metrics).notice == nil,
+  init?(recordingID: UUID, in session: CoachingSession) {
+    guard !session.isPartial(recordingID),
+      let take = session.takes.first(where: { $0.id == recordingID })
+    else { return nil }
+    self.init(take.result.metrics)
+  }
+
+  init?(_ metrics: VoiceMetrics) {
+    guard CoachingPlanner.recording(current: metrics).notice == nil,
       metrics.duration.isFinite, metrics.activeSpeechDuration.isFinite,
-      metrics.activeSpeechDuration > 0, metrics.activeSpeechDuration <= metrics.duration
+      metrics.activeSpeechDuration > 0, metrics.activeSpeechDuration <= metrics.duration,
+      metrics.internalPauseCount >= 0
     else { return nil }
 
     func number(_ value: Double) -> String {
@@ -26,11 +35,13 @@ struct FeedbackPrompt {
 
     let count = metrics.internalPauseCount
     var pauses = count == 1 ? "1 internal pause" : "\(count) internal pauses"
-    if count > 0, metrics.longestInternalPauseMs.isFinite, metrics.longestInternalPauseMs > 0 {
+    if count > 0, metrics.longestInternalPauseMs.isFinite, metrics.longestInternalPauseMs > 0,
+      metrics.longestInternalPauseMs <= metrics.duration * 1_000
+    {
       pauses += " · longest \(number(metrics.longestInternalPauseMs)) ms"
     }
     var lines = [
-      "\(number(metrics.duration)) s total · \(number(metrics.activeSpeechDuration)) s of speech",
+      "\(number(metrics.duration)) s total · \(number(metrics.activeSpeechDuration)) s speaking",
       pauses,
     ]
     if let range = metrics.pitchRangeSemitones, range.isFinite, range >= 0 {
@@ -39,7 +50,7 @@ struct FeedbackPrompt {
     if metrics.phraseDecayDB.isFinite {
       lines.append("Ending level \(Phone.signed(metrics.phraseDecayDB)) dB vs. start")
     }
-    measurements = lines.joined(separator: "\n")
+    text = Self.request + "\n\n" + lines.joined(separator: " · ")
   }
 
   @MainActor
@@ -50,38 +61,141 @@ struct FeedbackPrompt {
   }
 }
 
-private struct FeedbackCard: View {
-  let prompt: FeedbackPrompt
+/// The system picker can include actions that submit as soon as they're selected.
+struct AskAIRow: View {
+  let question: FeedbackPrompt
+  @State private var showing = false
   @State private var copiedAt: Date?
 
   var body: some View {
-    let copied = copiedAt != nil
-    let nextStep = "Open your AI chat and paste the prompt."
-    VStack(alignment: .leading, spacing: 12) {
+    let scope = "Get a speaking drill. Measurements only."
+    let warning = "Some apps send without asking again."
+    Button {
+      copiedAt = nil
+      showing = true
+    } label: {
       VStack(alignment: .leading, spacing: 4) {
-        Text(copied ? nextStep : "Paste this prompt into an AI chat for a speaking drill.")
-        Text("Measurements only. No audio or transcript.")
-          .font(.subheadline)
-          .foregroundStyle(Studio.secondary)
+        HStack {
+          Text("Ask AI…").fontWeight(.medium)
+          Spacer()
+          Image(systemName: "square.and.arrow.up")
+        }
+        .foregroundStyle(Studio.accent)
+        if copiedAt != nil {
+          QuestionCopyNotice(copiedAt: $copiedAt)
+        } else {
+          Text("\(scope)\n\(warning)")
+            .font(.footnote)
+            .foregroundStyle(Studio.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       }
-      .fixedSize(horizontal: false, vertical: true)
-      DockButton(
-        title: copied ? "Copied" : "Copy prompt", symbol: copied ? "checkmark" : "doc.on.doc"
-      ) {
-        prompt.copy()
-        copiedAt = .now
-        UIAccessibility.post(notification: .announcement, argument: "Prompt copied. \(nextStep)")
+      .multilineTextAlignment(.leading)
+      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Ask AI")
+    .accessibilityValue("\(scope) No audio or transcript. \(warning)")
+    .accessibilityHint("Opens sharing options.")
+    .sheet(isPresented: $showing) {
+      QuestionSheet(question: question) { copied in
+        showing = false
+        if copied { copiedAt = .now }
       }
-      .accessibilityHint(
-        "Copies just the request and measurements to this iPhone’s clipboard for five minutes."
-      )
-      .task(id: copiedAt) {
-        guard copied else { return }
-        try? await Task.sleep(for: .seconds(3))
-        if !Task.isCancelled { copiedAt = nil }
+      .presentationDetents([.medium, .large])
+    }
+  }
+}
+
+struct QuestionSheet: UIViewControllerRepresentable {
+  let question: FeedbackPrompt
+  let finished: @MainActor (Bool) -> Void
+
+  func makeUIViewController(context: Context) -> UIActivityViewController {
+    makeController()
+  }
+
+  func makeController() -> UIActivityViewController {
+    let copy = CopyQuestionActivity(question: question)
+    let controller = UIActivityViewController(
+      activityItems: question.activityItems, applicationActivities: [copy])
+    controller.excludedActivityTypes = [.copyToPasteboard]
+    controller.excludedActivitySectionTypes = .peopleSuggestions
+    controller.allowsProminentActivity = false
+    controller.completionWithItemsHandler = { [finished] type, completed, _, _ in
+      let copied = completed && type == CopyQuestionActivity.kind
+      Task { @MainActor in finished(copied) }
+    }
+    return controller
+  }
+
+  func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// The built-in Copy action doesn't let us limit clipboard lifetime or Handoff.
+final class CopyQuestionActivity: UIActivity {
+  static let kind = UIActivity.ActivityType("com.gowtham1729.ichido.copyQuestion")
+  private let question: FeedbackPrompt
+
+  init(question: FeedbackPrompt) {
+    self.question = question
+    super.init()
+  }
+
+  override var activityType: UIActivity.ActivityType? { Self.kind }
+  override var activityTitle: String? { "Copy question" }
+  override var activityImage: UIImage? { UIImage(systemName: "doc.on.doc") }
+
+  override func canPerform(withActivityItems items: [Any]) -> Bool {
+    items.count == 1 && items.first as? String == question.text
+  }
+
+  override func perform() {
+    // UIKit calls perform on the main thread, even though UIActivity isn't actor-isolated.
+    let question = question
+    MainActor.assumeIsolated { question.copy() }
+    activityDidFinish(true)
+  }
+}
+
+private struct QuestionCopyNotice: View {
+  @Binding var copiedAt: Date?
+
+  var body: some View {
+    if let date = copiedAt {
+      let message = "Copied.\nPaste into a new chat within 5 minutes."
+      Text(message)
+        .font(.footnote)
+        .foregroundStyle(Studio.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .task(id: date) {
+          UIAccessibility.post(notification: .announcement, argument: message)
+          try? await Task.sleep(for: .seconds(4))
+          if copiedAt == date { copiedAt = nil }
+        }
+    }
+  }
+}
+
+private struct ReviewQuestion: View {
+  let question: FeedbackPrompt
+  @State private var copiedAt: Date?
+
+  var body: some View {
+    DisclosureGroup("Review question") {
+      Text(verbatim: question.text)
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 4) {
+        TextButton(title: "Copy question", symbol: "doc.on.doc") {
+          question.copy()
+          copiedAt = .now
+        }
+        .accessibilityHint("Copies the question to this iPhone’s clipboard for five minutes.")
+        QuestionCopyNotice(copiedAt: $copiedAt)
       }
     }
-    .padding(.vertical, 4)
   }
 }
 
@@ -204,30 +318,17 @@ struct ShareTakeSheet: View {
   @Environment(\.dismiss) private var dismiss
   let take: PracticeSession
   let session: CoachingSession
+  let question: FeedbackPrompt?
   var plot = AnalysisPlot.pitch
   @State private var allowsAudio = false
-
-  var feedbackPrompt: FeedbackPrompt? {
-    FeedbackPrompt(take.result.metrics, isPartial: session.isPartial(take.id))
-  }
 
   var body: some View {
     let name = session.name(of: take.id)
     let data = TakePlotData(take, plot: plot)
-    let prompt = feedbackPrompt
     NavigationStack {
       StudioList {
-        if let prompt {
-          Section {
-            FeedbackCard(prompt: prompt)
-            DisclosureGroup("Preview prompt") {
-              Text(verbatim: prompt.text)
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-          } footer: {
-            Footnote("5 minutes on this iPhone’s clipboard. Apps may keep what you paste.")
-          }
+        if let question {
+          Section { ReviewQuestion(question: question) }
         }
         Section {
           audio(name)
@@ -248,8 +349,8 @@ struct ShareTakeSheet: View {
             Footnote("Show words in this practice to share the report.")
           }
         }
+        .buttonStyle(.plain)
       }
-      .buttonStyle(.plain)
       .navigationTitle("Share \(name)")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -258,7 +359,7 @@ struct ShareTakeSheet: View {
         }
       }
     }
-    .presentationDetents(prompt == nil ? [.medium, .large] : [.large])
+    .presentationDetents([.medium, .large])
   }
 
   private func fileRow(title: String, detail: String, symbol: String) -> some View {
