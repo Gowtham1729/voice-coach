@@ -7,6 +7,10 @@ import VoiceCoachSession
 struct PracticeScreen: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var waitingReference: UUID?
   @State private var confirmsLeaving = false
   @State private var confirmsDiscard = false
 
@@ -59,6 +63,28 @@ struct PracticeScreen: View {
         }
       }
       if let session = app.session, app.draft == nil {
+        if scenePhase == .active, !reduceMotion, !voiceOver,
+          let reveal = PracticeTitleReveal(app: app, waitingReference: waitingReference)
+        {
+          ToolbarItem(placement: .principal) {
+            ZStack {
+              Text(title)
+                .font(.headline)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .id(title)
+                .transition(.blurReplace)
+            }
+            .animation(.easeInOut(duration: 0.28), value: reveal.pending)
+            .id(reveal.referenceID)
+            .onAppear { waitingReference = reveal.referenceID }
+            .onDisappear { waitingReference = nil }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(.isHeader)
+          }
+          .sharedBackgroundVisibility(.hidden)
+        }
         ToolbarItem(placement: .topBarTrailing) { PracticeMenu(session: session) }
       }
     }
@@ -122,6 +148,25 @@ struct PracticeScreen: View {
         text: hasRecordings
           ? "You can still record. Your recordings are still here." : "You can still record.")
     }
+  }
+}
+
+/// Only the same visible reference can go from waiting to named. The title must
+/// change in that update too, so a failed suggestion has nothing to transition.
+struct PracticeTitleReveal {
+  let referenceID: UUID
+  let pending: Bool
+
+  @MainActor
+  init?(app: AppState, waitingReference: UUID?) {
+    guard app.path.last == .practice, !app.recorder.isBusy, !app.model.isRequestingPermission,
+      let session = app.session,
+      let reference = session.mimicReference, !session.hidesWords,
+      session.state?.isNamedByHand != true, AutoTitlePreference.isEnabled, !LibraryWords.areHidden
+    else { return nil }
+    referenceID = reference.take.id
+    pending = app.model.pendingTitles[session.id] != nil
+    guard pending || waitingReference == referenceID else { return nil }
   }
 }
 

@@ -1300,6 +1300,47 @@
       await creation.value
     }
 
+    @Test("A new reference title can reveal only where the suggestion was pending")
+    func visibleTitle() async throws {
+      try await withTitles { phone, _, suggestion in
+        try await createSelection(phone)
+        let model = phone.model
+        let id = try #require(model.selectedSessionID)
+        let task = try #require(model.pendingTitles[id])
+        let app = AppState(model: model, access: phone.access)
+        app.open(id)
+        let waiting = try #require(PracticeTitleReveal(app: app, waitingReference: nil))
+        #expect(waiting.pending)
+        let reference = waiting.referenceID
+        @MainActor func reveal() -> PracticeTitleReveal? {
+          PracticeTitleReveal(app: app, waitingReference: reference)
+        }
+
+        app.path.append(.referenceTranscript)
+        #expect(reveal() == nil)
+        app.path.removeLast()
+        model.isRequestingPermission = true
+        #expect(reveal() == nil)
+        model.isRequestingPermission = false
+        app.recorder.record(TakeRequest(sessionID: id))
+        #expect(app.recorder.isBusy && reveal() == nil)
+        app.recorder.cancel()
+        try await phone.until { _ in suggestion.reply != nil }
+        suggestion.finish("Evening Train Schedule")
+        await task.value
+        #expect(app.session?.name == "Evening Train Schedule")
+        #expect(reveal()?.pending == false)
+        #expect(PracticeTitleReveal(app: app, waitingReference: nil) == nil)
+        #expect(PracticeTitleReveal(app: app, waitingReference: UUID()) == nil)
+
+        app.setHidesWords(true)
+        #expect(reveal() == nil)
+        app.setHidesWords(false)
+        model.rename(id, to: "My practice")
+        #expect(reveal() == nil)
+      }
+    }
+
     @Test("Only the saved selection names the practice in Library", arguments: [false, true])
     func selectedReference(adjusted: Bool) async throws {
       try await withTitles { phone, _, suggestion in
