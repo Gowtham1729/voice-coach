@@ -12,6 +12,7 @@ print abc123 > "$WORK/repo/.build/device-ui/phone/revision"
 
 cat > "$WORK/bin/xcrun" <<'FAKE'
 #!/bin/zsh
+[[ "$*" == *simctl* ]] || print queried >> "$QUERIED"
 case "$*" in
   *"simctl list"*) print "no simulators" ;;
   *lockState*) print "passcodeRequired: ${LOCKED:-false}" ;;
@@ -34,12 +35,15 @@ FAKE
 cat > "$WORK/bin/queue" <<'FAKE'
 #!/bin/zsh
 [[ "$*" == "check GOW-1 iphone" ]] || exit 1
+# NOW is the number at first. LATER is the number once the iPhone has been queried.
+[[ -z "${LATER:-}" || ! -e "$QUERIED" ]] || NOW="$LATER"
 (( ${QUEUE_EXIT:-0} == 0 )) || exit $QUEUE_EXIT
 print "GO #7 GOW-1 iphone abcdef1234\n${QUEUE_LINE-human use change ${NOW:-3}}"
 FAKE
 chmod +x "$WORK"/bin/*
 
-export PATH="$WORK/bin:$PATH" DEVICE_QUEUE="$WORK/bin/queue" STARTED="$WORK/started"
+export PATH="$WORK/bin:$PATH" DEVICE_QUEUE="$WORK/bin/queue" STARTED="$WORK/started" QUERIED="$WORK/queried" HC_TERMINAL_ID=t1
+SESSION="$WORK/repo/.build/device-ui/phone/session"
 result() {
   print -r -- '{"testNodes":[{"nodeType":"Test Plan","children":['"$1"']}]}'
 }
@@ -57,7 +61,7 @@ expect() {
   local settings=()
   while [[ "$1" != -- ]]; do settings+=("$1"); shift; done
   shift
-  rm -f "$STARTED"
+  rm -f "$STARTED" "$QUERIED"
   out="$(env $settings "$WORK/repo/scripts/device-ui.sh" run phone "$@" 2>&1)" || true
   [[ ! -e "$STARTED" ]] || ran=1
   if [[ "$ran" == "$started" && "$out" == *"$text"* && "$out" != *private* && "$out" != *Personal* ]]; then
@@ -96,6 +100,42 @@ expect 1 "TEST FAILED" "bundle has no test" "RESULT=$(result "")" -- $GOOD
 expect 1 "TEST FAILED" "bundle has a second test" "RESULT=$(result "$passed,$passed")" -- $GOOD
 expect 1 "SETUP BLOCKED iOS didn" "automation not allowed" NO_AUTH=1 -- $GOOD
 expect 1 "TEST FAILED" "xcodebuild failed" XCODE_EXIT=65 -- $GOOD
+
+OWN=($TEST1 $HELD --own-sample)
+MINE="42 abcdef1 3 t1"
+own() {
+  rm -f "$SESSION"
+  [[ -z "$1" ]] || print -r -- "$1" > "$SESSION"
+  shift
+  expect "$@"
+}
+own "$MINE" 1 PASSED "own idle sample, lit screen, nobody asked" LIGHT=on -- $OWN
+own "" 0 "isn't the Sample" "own sample without a passing run" -- $OWN
+own "41 abcdef1 3 t1" 0 "isn't the Sample" "Ichido was opened again" -- $OWN
+own "42 1234567 3 t1" 0 "isn't the Sample" "own sample of another commit" -- $OWN
+own "42 abcdef1 2 t1" 0 "isn't the Sample" "own sample before a handback" -- $OWN
+own "42 abcdef1 3 t2" 0 "isn't the Sample" "another terminal's sample" -- $OWN
+own "$MINE" 0 "isn't the Sample" "own sample has closed" PID= -- $OWN
+own "$MINE" 0 "is locked" "own sample, locked iPhone" LOCKED=true -- $OWN
+own "$MINE" 0 "isn't known to be yours" "ownership is never assumed" -- $TEST1 $HELD
+own "$MINE" 0 "isn't known to be yours" "--attended alone clears nothing" -- $TEST1 $HELD --attended
+own "$MINE" 0 "Each run is one attempt" "two kinds of clearance" -- $OWN --replace-pid 42
+own "$MINE" 0 "is 4, not 3" "a person took the iPhone during the checks" LATER=4 -- $OWN
+
+# A failed run may leave a sheet open, so it proves nothing about the next one.
+own "$MINE" 1 "TEST FAILED" "failed run" XCODE_EXIT=65 -- $OWN
+expect 0 "isn't the Sample" "own sample after a failed run" -- $OWN
+rm -f "$SESSION"
+expect 1 PASSED "a passing run records its copy" -- $GOOD
+expect 1 PASSED "and the next run may use it" LIGHT=on -- $OWN
+
+expect 0 "asked for the iPhone back" "handback" QUEUE_EXIT=5 -- $OWN
+if [[ -e "$QUERIED" ]]; then
+  print "FAIL  the iPhone was queried before the queue"
+  failures=$((failures + 1))
+else
+  print "ok    the queue is asked before the iPhone"
+fi
 
 (( failures == 0 )) || { print "$failures failed"; exit 1; }
 print "All guards hold"

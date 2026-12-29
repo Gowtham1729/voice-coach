@@ -5,21 +5,24 @@
 #   scripts/device-ui.sh build <UDID>           build and sign the test runner
 #   scripts/device-ui.sh check <UDID> --ticket <ticket> --rev <commit>    read-only preflight
 #   scripts/device-ui.sh run <UDID> <test> --ticket <ticket> --rev <commit> --change <number>
-#                            [--replace-pid <PID>] [--attended]
+#                            [--own-sample | --replace-pid <PID>] [--attended]
 #
 # Tests: test1OpensSamplePractices, test2AskAICancelsTwice. Each run is one attempt.
 # --change is the number `check` printed. It changes when a person takes the iPhone, and then
 # everything `check` showed is out of date. A simulator needs none of these options.
 # On an iPhone, --rev is the installed commit and must match your place in the device queue.
-# --replace-pid says its owner confirmed that this running Ichido can close: nothing is being
-# recorded, written or reviewed. An idle screen doesn't prove that.
+# --own-sample says the open Ichido is idle and yours: Sample practices as your last passing run left
+# it, with nothing being recorded, saved or picked. The script checks what it can: the same process,
+# commit, terminal and change number as that run. A lit screen is then fine and nobody has to be asked.
+# Any other running Ichido needs its user's yes, given as --replace-pid <PID>. --attended says that
+# person also agreed while the screen is on. Neither is a default.
 # It never installs, replaces or removes Ichido. A simulator UDID works too.
 set -euo pipefail
 SCRIPT="${0:A}"
 cd "${SCRIPT:h}/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
-usage() { sed -n '2,16s/^# \{0,1\}//p' "$SCRIPT" >&2; exit 64; }
+usage() { sed -n '2,19s/^# \{0,1\}//p' "$SCRIPT" >&2; exit 64; }
 # Exit 2: no test ran, so this says nothing about Ichido. Exit 1: the test ran and failed.
 fail() { print -u2 -r -- "SETUP BLOCKED $*"; exit 2; }
 
@@ -27,11 +30,12 @@ fail() { print -u2 -r -- "SETUP BLOCKED $*"; exit 2; }
 ACTION="$1" TARGET="$2"
 shift 2
 BUNDLE_ID=com.gowtham1729.ichido
-ATTENDED=0 TEST="" REV="" REPLACE_PID="" TICKET="" CHANGE=""
+ATTENDED=0 OWN_SAMPLE=0 TEST="" REV="" REPLACE_PID="" TICKET="" CHANGE=""
 while (( $# )); do
   case "$1" in
     test1OpensSamplePractices | test2AskAICancelsTwice) TEST="$1" ;;
     --attended) ATTENDED=1 ;;
+    --own-sample) OWN_SAMPLE=1 ;;
     --rev) REV="${2:?}"; shift ;;
     --ticket) TICKET="${2:?}"; shift ;;
     --change) CHANGE="${2:?}"; shift ;;
@@ -40,6 +44,7 @@ while (( $# )); do
   esac
   shift
 done
+(( ! OWN_SAMPLE )) || [[ -z "$REPLACE_PID" ]] || usage
 
 if [[ "$(xcrun simctl list devices)" == *"($TARGET)"* ]]; then
   KIND=simulator SIGNING=(CODE_SIGNING_ALLOWED=NO)
@@ -58,13 +63,11 @@ check() {
   info="$(xcrun devicectl device info apps --device "$TARGET" --bundle-id "$BUNDLE_ID" 2>&1)"
   [[ "$info" == *"$BUNDLE_ID"* ]] || fail "Ichido isn't installed"
   info="$(xcrun devicectl device info displays --device "$TARGET" 2>&1)"
-  if [[ "$info" != *"Main display backlight state: backlight is off"* ]] && (( ! ATTENDED )); then
-    fail "The screen is on, so someone may be using the iPhone. Ask, then add --attended"
-  fi
-  local pid
-  pid="$(ichido_pid)"
-  if [[ -n "$pid" ]]; then print "Ichido is running, PID $pid"; else print "Ichido is not running"; fi
-  print "The iPhone is unlocked"
+  SCREEN_ON=1
+  [[ "$info" != *"Main display backlight state: backlight is off"* ]] || SCREEN_ON=0
+  ICHIDO_PID="$(ichido_pid)"
+  if [[ -n "$ICHIDO_PID" ]]; then print "Ichido is running, PID $ICHIDO_PID"; else print "Ichido is not running"; fi
+  if (( SCREEN_ON )); then print "The screen is on"; else print "The screen is off"; fi
 }
 
 # Only Ichido's own process. The full list would name personal apps.
@@ -93,13 +96,30 @@ queue_change() {
   print -r -- "$match[1]"
 }
 
+# What a passing run leaves open: Sample practices on Recording 2 details, nothing recording or open.
+session() { print -r -- "$1 $REV $CHANGE ${HC_TERMINAL_ID:-}"; }
+
 # `run` starts Ichido again, which ends the copy that is open.
 check_replacement() {
-  local pid
-  pid="$(ichido_pid)"
-  [[ "$pid" == "$REPLACE_PID" ]] && return
-  [[ -n "$pid" ]] || fail "Ichido $REPLACE_PID has already closed. Check the iPhone again"
-  fail "Ichido is running as PID $pid. Ask its owner if it can close, then add --replace-pid $pid"
+  if (( OWN_SAMPLE )); then
+    [[ -n "$ICHIDO_PID" && "$(cat "$OUT/session" 2>/dev/null)" == "$(session "$ICHIDO_PID")" ]] ||
+      fail "This isn't the Sample practices copy your last passing run left open. Ask whoever used it"
+    return
+  fi
+  if [[ "$ICHIDO_PID" != "$REPLACE_PID" ]]; then
+    [[ -n "$ICHIDO_PID" ]] || fail "Ichido $REPLACE_PID has already closed. Check the iPhone again"
+    fail "Ichido is running as PID $ICHIDO_PID and isn't known to be yours. Ask whoever used it"
+  fi
+  (( ! SCREEN_ON || ATTENDED )) ||
+    fail "The screen is on, so someone may be using the iPhone. Ask, then add --attended"
+}
+
+# Stops if this terminal lost the iPhone, or a person took it since `check`.
+check_change() {
+  local now
+  now="$(queue_change)"
+  [[ "$now" == "$CHANGE" ]] ||
+    fail "Human use change is $now, not ${CHANGE:-given}. Run check again and confirm the sample state"
 }
 
 # The result bundle is the proof, not the log: exactly this test, once, passed.
@@ -138,12 +158,11 @@ case "$ACTION" in
     RUNS=("$OUT"/Build/Products/*.xctestrun(N))
     (( $#RUNS == 1 )) || fail "Build the runner first"
     if [[ "$KIND" == phone ]]; then
+      check_change
       check
       check_replacement
-      # Last, right before the iPhone is used.
-      NOW="$(queue_change)"
-      [[ "$NOW" == "$CHANGE" ]] ||
-        fail "Human use change is $NOW, not ${CHANGE:-given}. Run check again and confirm the sample state"
+      check_change
+      rm -f "$OUT/session"
     fi
     # The full log and result bundle can name things on the phone, so they never leave this folder.
     SCRATCH="$(mktemp -d)"
@@ -163,6 +182,7 @@ case "$ACTION" in
       print "TEST FAILED, xcodebuild exit $STATUS"
       exit 1
     fi
+    if [[ "$KIND" == phone ]]; then session "$(ichido_pid)" > "$OUT/session"; fi
     print "PASSED"
     ;;
   *) usage ;;
