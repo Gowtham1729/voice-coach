@@ -49,6 +49,7 @@ final class AppModel: ObservableObject {
   @Published var isAnalyzing = false
   @Published var isSuggestingTitle = false
   #if os(iOS)
+    let titleStatus: @MainActor () -> SmartTitleGenerator.Status
     let suggestTitle: @Sendable (String) async -> String?
     var pendingTitles: [UUID: Task<Void, Never>] = [:]
   #endif
@@ -185,6 +186,7 @@ final class AppModel: ObservableObject {
       store = dependencies.sessionStore
       transcribe = dependencies.transcribe
       #if os(iOS)
+        titleStatus = dependencies.titleStatus
         suggestTitle = dependencies.suggestTitle
       #endif
       sessionChatResponder = dependencies.sessionChatResponder

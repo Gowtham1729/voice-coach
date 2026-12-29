@@ -53,6 +53,27 @@ enum SmartTitleGenerator {
     }
   }
 
+  /// A newly enabled model can still be preparing. Never hold up saving or wait indefinitely.
+  @MainActor
+  static func waitForModel(
+    status: () -> Status,
+    pause: () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
+    now: () -> ContinuousClock.Instant = { .now },
+    eligible: () -> Bool
+  ) async -> Bool {
+    let deadline = now().advanced(by: .seconds(60))
+    for attempt in 0...30 {
+      guard !Task.isCancelled, now() < deadline, eligible() else { return false }
+      switch status() {
+      case .available: return true
+      case .modelNotReady where attempt < 30:
+        do { try await pause() } catch { return false }
+      default: return false
+      }
+    }
+    return false
+  }
+
   static func suggestTitle(from transcript: String) async -> String? {
     guard AutoTitlePreference.isEnabled, !Task.isCancelled,
       SmartTitleRules.transcriptPassesGates(transcript), status == .available

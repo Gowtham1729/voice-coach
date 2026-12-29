@@ -11,6 +11,7 @@ struct AppDependencies {
   let sessionStore: any SessionStoring
   let sessionChatResponder: any SessionChatResponding
   #if os(iOS)
+    var titleStatus: @MainActor () -> SmartTitleGenerator.Status = { SmartTitleGenerator.status }
     var suggestTitle: @Sendable (String) async -> String? = SmartTitleGenerator.suggestTitle
   #endif
   var transcribe:

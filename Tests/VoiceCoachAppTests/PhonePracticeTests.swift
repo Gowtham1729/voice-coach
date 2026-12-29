@@ -2,6 +2,7 @@
   import AVFoundation
   import Foundation
   import Observation
+  import SwiftUI
   import Testing
   import VoiceCoachCore
   import VoiceCoachSession
@@ -1067,6 +1068,8 @@
     // Hold the result until the test has changed the library. Even a cancelled request can reply.
     @MainActor
     private final class Suggestion {
+      var status: SmartTitleGenerator.Status = .available
+      var checks = 0
       var transcript: String?
       var reply: CheckedContinuation<String?, Never>?
 
@@ -1093,7 +1096,12 @@
       defaults.set(true, forKey: key)
       defaults.set(false, forKey: LibraryWords.key)
       let suggestion = Suggestion()
-      let phone = try PhoneFixture(suggestTitle: { await suggestion.suggest($0) })
+      let phone = try PhoneFixture(
+        titleStatus: {
+          suggestion.checks += 1
+          return suggestion.status
+        },
+        suggestTitle: { await suggestion.suggest($0) })
       defer {
         phone.model.cancelPendingTitles()
         suggestion.finish(nil)
@@ -1111,6 +1119,87 @@
       try await phone.until { _ in suggestion.reply != nil }
       #expect(suggestion.transcript == SamplePractice.text)
       return task
+    }
+
+    @Test("Smart Titles shows only the current issue and stays quiet when off or ready")
+    func settingsDetail() {
+      func detail(
+        _ status: SmartTitleGenerator.Status?, enabled: Bool = true, hidesWords: Bool = false
+      ) -> String? {
+        SmartTitlesRow.detail(for: status, enabled: enabled, hidesWords: hidesWords)
+      }
+
+      #expect(detail(nil) == nil)
+      #expect(detail(.available) == nil)
+      #expect(detail(.modelNotReady, enabled: false) == nil)
+      #expect(detail(.available, enabled: false, hidesWords: true) == nil)
+
+      let paused = "Paused while words are hidden in Library."
+      #expect(detail(.available, hidesWords: true) == paused)
+      #expect(detail(.appleIntelligenceNotEnabled, hidesWords: true) == paused)
+
+      #expect(detail(.modelNotReady) == "Apple Intelligence isn’t ready yet.")
+      #expect(
+        detail(.appleIntelligenceNotEnabled) == "Turn on Apple Intelligence in iPhone Settings.")
+      #expect(detail(.deviceNotEligible) == "This iPhone doesn’t support Apple Intelligence.")
+      #expect(detail(.unavailable) == "Apple Intelligence is unavailable.")
+    }
+
+    @Test("Only a preparing model gets a bounded wait")
+    func readiness() async {
+      var waits = 0
+      let ready = await SmartTitleGenerator.waitForModel(
+        status: { waits == 2 ? .available : .modelNotReady },
+        pause: { waits += 1 }, eligible: { true })
+      #expect(ready && waits == 2)
+      waits = 0
+      let timedOut = await SmartTitleGenerator.waitForModel(
+        status: { .modelNotReady }, pause: { waits += 1 }, eligible: { true })
+      #expect(!timedOut && waits == 30)
+      var instant = ContinuousClock.now
+      let afterSuspension = await SmartTitleGenerator.waitForModel(
+        status: { waits == 30 ? .modelNotReady : .available },
+        pause: { waits += 1; instant = instant.advanced(by: .seconds(3600)) },
+        now: { instant }, eligible: { true })
+      #expect(!afterSuspension && waits == 31)
+      for status in [SmartTitleGenerator.Status.deviceNotEligible, .appleIntelligenceNotEnabled, .unavailable] {
+        let usable = await SmartTitleGenerator.waitForModel(
+          status: { status }, pause: { Issue.record("Unexpected retry") }, eligible: { true })
+        #expect(!usable)
+      }
+    }
+
+    @Test("Saving finishes during model preparation and late readiness respects edits",
+      arguments: ["ready", "opt out", "rename", "hide", "hide in Library", "delete"])
+    func preparing(_ change: String) async throws {
+      try await withTitles { phone, id, suggestion in
+        suggestion.status = .modelNotReady
+        phone.recorder.record(TakeRequest(sessionID: id, newPractice: .freeSpeech))
+        try await phone.finishRecording()
+        let task = try #require(phone.model.pendingTitles[id])
+        try await phone.until { _ in suggestion.checks > 0 }
+        let practice = try #require(phone.model.selectedSession)
+        let fallback = AppModel.freeSpeechName(date: practice.createdAt)
+        #expect(practice.hasDefaultName && practice.name == fallback)
+        #expect(phone.leftoverDrafts.isEmpty)
+        #expect(try phone.store.load().first { $0.id == id }?.name == fallback)
+        switch change {
+        case "opt out": defaults.set(false, forKey: key)
+        case "rename": phone.model.rename(id, to: fallback)
+        case "hide": phone.model.setHidesWords(true, for: id)
+        case "hide in Library": defaults.set(true, forKey: LibraryWords.key)
+        case "delete": phone.model.deleteSession(id)
+        default: break
+        }
+        suggestion.status = .available
+        try await phone.until { _ in suggestion.reply != nil || phone.model.pendingTitles[id] == nil }
+        #expect((suggestion.transcript != nil) == (change == "ready"))
+        suggestion.finish("Friday Review")
+        await task.value
+        let saved = try phone.store.load().first { $0.id == id }
+        #expect(saved?.name == (change == "delete" ? nil : change == "ready" ? "Friday Review" : fallback))
+        #expect(phone.model.pendingTitles.isEmpty)
+      }
     }
 
     @Test("A suggestion edits only the practice name and stays masked when words are hidden")
@@ -1141,7 +1230,7 @@
     }
 
     @Test(
-      "Failure, cancellation, privacy and manual edits keep the date",
+      "Failure, cancellation, privacy and manual edits keep the free speech name",
       arguments: [
         "failure", "cancel", "opt out", "off then on", "hide", "hide in Library", "rename",
         "rename away and back", "delete source", "write failure",
@@ -1150,7 +1239,7 @@
       try await withTitles { phone, id, suggestion in
         let task = try await save(phone, id, suggestion)
         let practice = try #require(phone.model.selectedSession)
-        let fallback = practice.name
+        let fallback = AppModel.freeSpeechName(date: practice.createdAt)
         switch change {
         case "cancel": task.cancel()
         case "opt out": defaults.set(false, forKey: key)
@@ -1181,7 +1270,192 @@
       }
     }
 
-    @Test("Only a new, complete free speech practice can request a name")
+    private func createSelection(
+      _ phone: PhoneFixture, adjusted: Bool = false, short: Bool = false
+    ) async throws {
+      let model = phone.model
+      let id = UUID()
+      let source: TakeSource = adjusted ? .importedAudio : .systemAudio
+      let url = try model.stageClip(id, source: source, name: "Full clip", fileName: "clip.wav")
+      try FakeAudio.writeTone(to: url, seconds: 4)
+      let full = TranscriptionResult(
+        text: "Skip this. Trains leave after sunset.",
+        words: [
+          TranscriptWord(word: "Skip", start: 0.1, end: 0.6),
+          TranscriptWord(word: "this.", start: 0.6, end: 1.2),
+          TranscriptWord(word: "Trains", start: 2, end: 2.5),
+          TranscriptWord(word: "leave", start: 2.5, end: 2.9),
+          TranscriptWord(word: "after", start: 2.9, end: 3.3),
+          TranscriptWord(word: "sunset.", start: 3.3, end: 3.8),
+        ])
+      model.mimicPreparationID = id
+      await model.presentMimicDraft(
+        id: id, url: url, sourceName: "Full clip", source: source, transcription: full
+      ).value
+      let clips = model.suggestedPracticeClips
+      try #require(clips.count == 2)
+      var selection = PracticeClipSelection(clips[short ? 0 : 1])
+      if adjusted { selection.start -= 0.1 }  // Forces fresh recognition of just the trimmed audio.
+      let creation = try #require(
+        model.createPracticeSessions(draftID: id, selections: [selection]))
+      await creation.value
+    }
+
+    @Test("Typing preserves the full layout and reveals whole characters in reading order")
+    func typingTitle() {
+      let characters: [Character] = ["👩🏽‍🚀", "e\u{301}", " ", "مَ", "ر", "ح", "ب", "ا"]
+      let title = String(characters)
+      for count in 0...characters.count {
+        let frame = TypingPracticeTitle.frame(title, showing: count)
+        #expect(Array(frame.characters) == characters)
+        let visible = frame.runs.filter { $0.foregroundColor != .clear }
+          .flatMap { frame[$0.range].characters }
+        #expect(visible == Array(characters.prefix(count)))
+      }
+      let count = SmartTitleRules.maxTitleCharacters
+      #expect(TypingPracticeTitle.interval(for: count) * count <= .milliseconds(560))
+      #expect(TypingPracticeTitle.interval(for: 1) == .milliseconds(32))
+    }
+
+    @Test("A new reference title can reveal only where the suggestion was pending")
+    func visibleTitle() async throws {
+      try await withTitles { phone, _, suggestion in
+        try await createSelection(phone)
+        let model = phone.model
+        let id = try #require(model.selectedSessionID)
+        let task = try #require(model.pendingTitles[id])
+        let app = AppState(model: model, access: phone.access)
+        app.open(id)
+        let waiting = try #require(
+          PracticeTitleReveal(app: app, title: "Practice", waitingReference: nil))
+        #expect(PracticeTitleReveal(app: app, title: "Other", waitingReference: nil) == nil)
+        #expect(waiting.pending)
+        let reference = waiting.referenceID
+        var title = "Practice"
+        @MainActor func reveal() -> PracticeTitleReveal? {
+          PracticeTitleReveal(app: app, title: title, waitingReference: reference)
+        }
+
+        app.path.append(.referenceTranscript)
+        #expect(reveal() == nil)
+        app.path.removeLast()
+        model.isRequestingPermission = true
+        #expect(reveal() == nil)
+        model.isRequestingPermission = false
+        app.recorder.record(TakeRequest(sessionID: id))
+        #expect(app.recorder.isBusy && reveal() == nil)
+        app.recorder.cancel()
+        try await phone.until { _ in suggestion.reply != nil }
+        suggestion.finish("Evening Train Schedule")
+        await task.value
+        #expect(app.session?.name == "Evening Train Schedule")
+        #expect(reveal() == nil)
+        title = "Recording"
+        #expect(reveal() == nil)
+        title = "Evening Train Schedule"
+        #expect(reveal()?.pending == false)
+        #expect(PracticeTitleReveal(app: app, title: title, waitingReference: nil) == nil)
+        #expect(PracticeTitleReveal(app: app, title: title, waitingReference: UUID()) == nil)
+
+        app.setHidesWords(true)
+        #expect(reveal() == nil)
+        app.setHidesWords(false)
+        #expect(PracticeTitleReveal(app: app, title: title, waitingReference: nil) == nil)
+        model.rename(id, to: title)
+        #expect(reveal() == nil)
+      }
+    }
+
+    @Test("Only the saved selection names the practice in Library", arguments: [false, true])
+    func selectedReference(adjusted: Bool) async throws {
+      try await withTitles { phone, _, suggestion in
+        try await createSelection(phone, adjusted: adjusted)
+        let model = phone.model
+        let id = try #require(model.selectedSessionID)
+        let task = try #require(model.pendingTitles[id])
+        try await phone.until { _ in suggestion.reply != nil }
+        var expected = try #require(phone.store.load().first { $0.id == id })
+        #expect(expected.name == "Trains leave after sunset.")
+        #expect(suggestion.transcript == (adjusted ? SamplePractice.text : expected.name))
+        #expect(suggestion.transcript == expected.mimicReference?.take.transcription?.text)
+        #expect(model.mimicDraft == nil && model.workingClips.isEmpty)
+
+        expected.name = "Evening Train Schedule"
+        suggestion.finish(expected.name)
+        await task.value
+        let row = try #require(model.libraryPractices(filter: .all, query: "Evening").first)
+        #expect(row.id == id && model.safeTitle(of: row, inLibrary: true) == expected.name)
+        let saved = try #require(phone.store.load().first { $0.id == id })
+        #expect(saved == expected)
+        #expect(PracticeCatalog.title(of: saved) == expected.name)
+        defaults.set(true, forKey: LibraryWords.key)
+        #expect(model.safeTitle(of: saved, inLibrary: true).hasPrefix("Practice "))
+        #expect(model.libraryPractices(filter: .all, query: "Evening").isEmpty)
+      }
+    }
+
+    @Test(
+      "An ineligible selection or failed save never requests a title",
+      arguments: ["off", "hidden", "short", "save failed"])
+    func referenceFallback(_ reason: String) async throws {
+      try await withTitles { phone, _, suggestion in
+        if reason == "off" { defaults.set(false, forKey: key) }
+        if reason == "hidden" { defaults.set(true, forKey: LibraryWords.key) }
+        phone.store.fails = reason == "save failed"
+        try await createSelection(phone, short: reason == "short")
+        #expect(phone.model.pendingTitles.isEmpty && suggestion.checks == 0)
+        let saved = try phone.store.load().filter { $0.id != phone.sessionID }
+        if phone.store.fails {
+          #expect(saved.isEmpty && phone.model.openClip != nil)
+        } else {
+          let fallback = reason == "short" ? "Skip this." : "Trains leave after sunset."
+          #expect(saved.first?.name == fallback)
+        }
+      }
+    }
+
+    @Test(
+      "A late title cannot undo edits or name a changed reference",
+      arguments: [
+        "failure", "rename", "hide", "hide in Library", "opt out", "delete",
+        "replace reference", "change transcript",
+      ])
+    func lateReferenceReply(_ change: String) async throws {
+      try await withTitles { phone, _, suggestion in
+        try await createSelection(phone)
+        let model = phone.model
+        let practice = try #require(model.selectedSession)
+        let id = practice.id
+        let task = try #require(model.pendingTitles[id])
+        try await phone.until { _ in suggestion.reply != nil }
+        switch change {
+        case "rename": model.rename(id, to: "My name")
+        case "hide": model.setHidesWords(true, for: id)
+        case "hide in Library": defaults.set(true, forKey: LibraryWords.key)
+        case "opt out": defaults.set(false, forKey: key)
+        case "delete": model.deleteSession(id)
+        case "replace reference", "change transcript":
+          let old = try #require(practice.mimicReference?.take)
+          let replacement = PracticeSession(
+            id: change == "replace reference" ? UUID() : old.id,
+            audioURL: old.audioURL, source: old.source, result: old.result,
+            transcription: change == "change transcript"
+              ? SamplePractice.transcription : old.transcription)
+          let index = try #require(model.sessions.firstIndex { $0.id == id })
+          model.sessions[index].mimicReference?.take = replacement
+          try #require(model.persist(analysisTakeIDs: [replacement.id]))
+        default: break
+        }
+        suggestion.finish(change == "failure" ? nil : "Evening Train Schedule")
+        await task.value
+        let saved = try phone.store.load().first { $0.id == id }
+        let expected = change == "rename" ? "My name" : practice.name
+        #expect(saved?.name == (change == "delete" ? nil : expected))
+        #expect(model.pendingTitles.isEmpty)
+      }
+    }
+
+    @Test("Recording requests a name only when it creates a complete free speech practice")
     func eligibility() async throws {
       try await withTitles { phone, id, _ in
         defaults.removeObject(forKey: key)
@@ -1233,6 +1507,7 @@
 
     init(
       root: URL? = nil, capture: any SystemAudioCapturing = NoSystemAudioCapture(),
+      titleStatus: @escaping @MainActor () -> SmartTitleGenerator.Status = { .available },
       suggestTitle: @escaping @Sendable (String) async -> String? = { _ in nil }
     ) throws {
       self.root =
@@ -1242,6 +1517,7 @@
         dependencies: AppDependencies(
           recorder: audio, systemAudioCapture: capture, sessionStore: store,
           sessionChatResponder: LocalSessionChatResponder(),
+          titleStatus: titleStatus,
           suggestTitle: suggestTitle,
           transcribe: { _, _, _ in
             TranscriptionOutcome(result: SamplePractice.transcription, engine: .system)
