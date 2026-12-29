@@ -60,11 +60,11 @@ enum CaptureStatus: Equatable {
     }
   }
 
-  fileprivate var symbol: String {
+  fileprivate var symbol: Image {
     switch self {
-    case .waiting, .quiet: "speaker"
-    case .recording: "speaker.wave.2.fill"
-    case .unknown: "exclamationmark.circle"
+    case .waiting, .quiet: Image(systemName: "waveform.low")
+    case .recording: Image("AppAudio")
+    case .unknown: Image(systemName: "exclamationmark.circle")
     }
   }
 
@@ -72,12 +72,12 @@ enum CaptureStatus: Equatable {
   fileprivate var isOn: Bool { self != .unknown }
 }
 
-/// Red while Ichido listens to the other app. It has waves only while sound is saved.
+/// Red while Ichido listens to the other app. The record dot appears only while sound is saved.
 private struct CaptureSymbol: View {
   let status: CaptureStatus
 
   var body: some View {
-    Image(systemName: status.symbol)
+    status.symbol
       .font(.body.weight(.semibold))
       .foregroundStyle(status.isOn ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
       .dynamicTypeSize(...DynamicTypeSize.large)

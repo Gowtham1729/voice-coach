@@ -273,7 +273,7 @@ private struct LibraryDock: View {
     DockPair {
       if DeviceAudio.isAvailable {
         DockButton(
-          title: "App audio", symbol: "speaker.wave.2", style: .soft, action: app.recordAppAudio
+          title: "App audio", customSymbol: .appAudio, style: .soft, action: app.recordAppAudio
         )
         .accessibilityLabel("Record app audio")
         .accessibilityHint("Uses screen sharing. Your microphone stays off.")

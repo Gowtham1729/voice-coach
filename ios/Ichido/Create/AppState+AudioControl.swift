@@ -14,7 +14,7 @@ extension AppState {
     guard !recorder.isBusy, model.canRecordTake, model.requireWritableLibrary() else { return }
     guard isAvailable else {
       model.presentCaptureError(
-        title: "Can’t record iPhone audio", message: "Screen sharing isn’t available right now.")
+        title: "Can’t record app audio", message: "Screen sharing isn’t available right now.")
       return
     }
     closePresented()
