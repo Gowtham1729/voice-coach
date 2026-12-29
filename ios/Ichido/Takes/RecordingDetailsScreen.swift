@@ -15,8 +15,9 @@ struct RecordingDetailsScreen: View {
   var body: some View {
     if let session = app.session, let take = session.takes.first(where: { $0.id == id }) {
       let clip = SoundClip(take: take, in: session)
+      let question = FeedbackPrompt(recordingID: id, in: session)
       CardPage {
-        tracks(clip, session)
+        tracks(clip, session, question)
         if session.isPartial(id) {
           NoticeCard(
             symbol: "info.circle", title: nil,
@@ -38,12 +39,16 @@ struct RecordingDetailsScreen: View {
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) { menu(take, clip, session) }
       }
-      .sheet(isPresented: $shares) { ShareTakeSheet(take: take, session: session, plot: plot) }
+      .sheet(isPresented: $shares) {
+        ShareTakeSheet(take: take, session: session, question: question, plot: plot)
+      }
       .deleteTakeQuestion(isPresented: $asksDelete, take: take, session: session)
     }
   }
 
-  private func tracks(_ clip: SoundClip, _ session: CoachingSession) -> some View {
+  private func tracks(
+    _ clip: SoundClip, _ session: CoachingSession, _ question: FeedbackPrompt?
+  ) -> some View {
     VStack(spacing: 10) {
       if let reference = session.mimicReference {
         TrackRow(clip: SoundClip(reference: reference))
@@ -51,6 +56,10 @@ struct RecordingDetailsScreen: View {
       }
       TrackRow(clip: clip)
       if session.mimicReference != nil { CompareButton(id: id) }
+      if let question {
+        Divider()
+        AskAIRow(question: question)
+      }
     }
     .card()
   }
