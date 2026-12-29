@@ -1,0 +1,234 @@
+import {test} from "node:test";
+import {registerHooks} from "node:module";
+import {strict as assert} from "node:assert";
+import {age, issue, parse, roster, slots, states} from "./fleet/status.js";
+import {source} from "./fleet/poll.js";
+import {brief, checks, clean, evidence, localEvidence, parseBranches, parsePulls, pull} from "./fleet/brief.js";
+const now = Date.now();
+const row = (t, slot, place) => ({ticket:"GOW-1",terminal:t,slot,place,flags:[],owner:"live",
+  run_seconds:slot ? 122 : null, wait_seconds:503});
+function mock() {
+  const sim = {kind:"sim",capacity:2,in_use:2,open:true,holders:[row("t1","sim-1"),row("t2","sim-2")],
+    queue:[row("t3",null,1),row("t4",null,2)]};
+  const phone = {kind:"iphone",capacity:1,open:false,in_use:0,holders:[],queue:[]};
+  return {schema_version:1,generated_at:new Date(now).toISOString(),queue:"ready",
+    resources:[sim,phone,{...phone,kind:"cloud",capacity:null},{...phone,kind:"path",open:true}],
+    phone:{revision:"a".repeat(40)}};
+}
+const read = (data,code=0) => parse({code,stdout:JSON.stringify(data)}, now);
+test("space scoped, attention first, replies are not task completion",()=>{
+  const list = ["idle","done","blocked","working"].map((status,i)=>({space:"ios",status,address:"t"+i}));
+  assert.deepEqual(roster([...list,{space:"other",status:"working"}],[{id:"ios",name:"voice-coach",active:true}]).map(a=>states[a.status]),
+    ["Needs you","Working","Replied","Idle"]);
+});
+test("two holders and waiters retain position, run and wait clocks",()=>{
+  const rows = slots(read(mock()));
+  assert.deepEqual(rows.slice(0,4).map(d=>d.row.terminal),["t1","t2","t3","t4"]);
+  assert.deepEqual(rows.filter(d=>d.waiting).map(d=>d.title),["Simulator · #1","Simulator · #2"]);
+  assert.equal(age(rows[0].row.run_seconds),"2m");
+  assert.equal(age(rows[0].row.wait_seconds),"8m");
+  assert.equal(age(null),"—");
+});
+test("no available slots inferred from paused or missing capacity",()=>{
+  const rows=slots(read(mock()));
+  assert.deepEqual(rows.slice(4).map(d=>d.state),["Paused","Unconfigured","No holds"]);
+  assert.equal(rows[4].extra,"Build aaaaaaa");
+  assert.equal(rows.some(d=>d.state==="Available"),false);
+});
+test("old and quarantined requests still hold their slots",()=>{
+  const data=mock();
+  Object.assign(data.resources[0].holders[1],{owner:"gone",flags:["quarantined","old","future_flag"]});
+  const d=slots(read(data))[1];
+  assert.equal(d.state,"In use");
+  assert.match(issue(d.row),/slot held.*future_flag/);
+});
+test("offline, unsupported, partial and stale snapshots cannot say available",()=>{
+  const data=mock();
+  for (const x of [null,{}, {code:0,stdout:"bad"}]) assert.ok(parse(x,now).error);
+  for (const bad of [{schema_version:2},{queue:"not_created"},{queue:"unavailable"},
+      {resources:[]},{generated_at:new Date(now-61000).toISOString()}]) assert.ok(read({...data,...bad}).error);
+  assert.ok(read(data,3).error);
+  data.resources[0].in_use=0;
+  assert.ok(read(data).error);
+});
+test("idle slots are visible only when confirmed open",()=>{
+  const data=mock();
+  Object.assign(data.resources[0],{in_use:0,holders:[],queue:[]});
+  assert.equal(slots(read(data)).filter(r=>r.state==="Available").length,2);
+  data.resources[0].open=false;
+  assert.equal(slots(read(data)).filter(r=>r.state==="Available").length,0);
+});
+test("both local project spaces, excluding disconnected machines and other projects",()=>{
+  const spaces = [{id:"a",name:"ios",active:true}, {id:"b",name:"ios"},
+    {id:"c",name:"ios",machine:"remote"}, {id:"d",name:"docs"}];
+  assert.deepEqual(roster(spaces.map(s=>({space:s.id,status:"working"})),spaces).map(a=>a.space),["a","b"]);
+});
+
+// Briefs. Every name, hash and secret below is made up.
+const at = Math.floor(now/1000) - 600;
+const sha = "a095bc8" + "0".repeat(33);
+const agent = more => ({address:"t3",tab_name:"Titles · Opus 5.6 · GOW-1",status:"working",since:(at-60)*1000,...more});
+const noted = (labels,report) => ({labels:Object.fromEntries(Object.entries({at,...labels}).map(([k,v])=>["fleet."+k,String(v)])),report});
+const check = (name,status,conclusion,more) => ({name,status,conclusion,startedAt:new Date(now-720000).toISOString(),
+  completedAt:conclusion ? new Date(now-180000).toISOString() : "0001-01-01T00:00:00Z",
+  detailsUrl:"https://github.com/Gowtham1729/voice-coach/actions/runs/1/job/2",...more});
+const pr = more => ({number:157,url:"https://github.com/Gowtham1729/voice-coach/pull/157",state:"OPEN",headRefName:"fix/titles",
+  headRefOid:sha,updatedAt:new Date(now-60000).toISOString(),statusCheckRollup:[check("shared","COMPLETED","SUCCESS"),check("ios","IN_PROGRESS","")],...more});
+const make = more => brief({agent:agent(),terminal:noted({}),now,pulls:{list:[pr()]},...more});
+const get = (b,label) => b.rows.find(r=>r.label===label)?.text;
+
+test("a brief leads with what changed and invents nothing without a source",()=>{
+  const b = make({terminal:noted({update:"Typing preview ready.",next:"Check it on the iPhone."})});
+  assert.equal(b.headline,"Typing preview ready.");
+  assert.deepEqual([b.name,b.ticket,b.stamp],["Titles · Opus 5.6","GOW-1","10m ago"]);
+  assert.deepEqual(b.rows.map(r=>r.label),["Next"]);
+  const none = make({terminal:undefined});
+  assert.deepEqual([none.headline,none.stamp,none.rows,none.links],["","",[],[]]);
+});
+test("CI belongs to the exact commit, passed and failed kept apart",()=>{
+  const cited = noted({update:"39 passed on PR #157 at a095bc8."});
+  let b = make({terminal:cited});
+  assert.equal(get(b,"CI"),"ios running 12m · shared passed at a095bc8");
+  assert.equal(b.links[0].label,"PR #157 · 3m");
+  b = make({terminal:cited,pulls:{list:[pr({headRefOid:"b".repeat(39)+"1",statusCheckRollup:[check("ios","COMPLETED","FAILURE"),check("shared","QUEUED","")]})]}});
+  assert.equal(get(b,"CI"),"ios failed · shared queued at bbbbbbb · note was for a095bc8");
+  assert.match(b.links[0].label,/^Failed run/);
+  assert.equal(checks(pr({statusCheckRollup:[]}),now).text,"No checks reported at a095bc8");
+  assert.equal(checks(pr({statusCheckRollup:[check("ios","COMPLETED","CANCELLED")]}),now).tone,"bad");
+  assert.equal(checks(pr({state:"MERGED"}),now).text,"PR #157 merged at a095bc8");
+});
+test("a PR is matched by citation or branch, never by a guess",()=>{
+  const list = [pr(),pr({number:9,headRefName:"feat/x",state:"MERGED"}),pr({number:12,headRefName:"feat/x"})];
+  assert.equal(pull(list,"See PR #157","feat/x").number,157);
+  assert.equal(pull(list,"","feat/x").number,12);
+  assert.equal(pull(list,"PR #400","feat/x"),undefined);
+  assert.equal(pull(list,"GOW-157 has 157 cases","main"),undefined);
+  assert.ok(parsePulls({code:1,stdout:""},now).error);
+  assert.ok(parsePulls({code:0,stdout:"{}"},now).error);
+});
+test("queued work says what it waits for and differs from working",()=>{
+  const {groups} = read(mock());
+  const b = make({groups});
+  assert.equal(b.state,"queued");
+  assert.equal(get(b,"Waiting"),"Simulator #1 in line · held by GOW-1 t1, GOW-1 t2 · 8m");
+  assert.equal(make({groups,agent:agent({address:"t1"})}).state,"working");
+  assert.equal(make({groups,agent:agent({status:"blocked"})}).state,"blocked");
+  groups[0].open = false;
+  assert.match(get(make({groups}),"Waiting"),/queue paused/);
+});
+test("a decision shows only when an agent asks or Herdr reports it blocked",()=>{
+  assert.equal(get(make({terminal:noted({decide:"Keep the old title?"})}),"Decide"),"Keep the old title?");
+  assert.equal(get(make({agent:agent({status:"blocked"})}),"Decide"),"Open the task to answer");
+  assert.equal(get(make({agent:agent({status:"done"}),terminal:noted({update:"Done."})}),"Decide"),undefined);
+});
+test("turns and commits date a note without anyone updating it",()=>{
+  const terminal = noted({update:"Old news."},{msg:"Running tests"});
+  let b = make({terminal,agent:agent({since:(at+300)*1000})});
+  assert.equal(b.stamp,"10m ago · before this turn");
+  assert.equal(get(b,"Now"),"Running tests");
+  const branches = parseBranches({code:0,stdout:["fix/titles",sha,at+480,"Type the title in place"].join("\t")+"\n"});
+  b = make({terminal,branch:"fix/titles",branches});
+  assert.equal(b.headline,"Committed a095bc8 · Type the title in place");
+  assert.deepEqual([b.stamp,get(b,"Earlier")],["2m ago","Old news."]);
+  assert.equal(make({terminal,branch:"main",branches}).headline,"Old news.");
+  for (const bad of ["",now,"soon"]) assert.equal(make({terminal:noted({update:"Hi",at:bad})}).stamp,"Note has no time");
+});
+test("secrets, emails, home folders and device IDs never reach the screen",()=>{
+  const b = make({terminal:noted({update:"Mail a.b@example.com with ghp_"+"a1".repeat(12)+" in /Users/someone/x",
+    next:"token=abcdef123456 on 00008150-000A1B2C3D4E5F60",checks:"Bearer abc123def456 at https://u:p@example.com/a?key=1"},
+    {msg:"x"})});
+  assert.equal(b.headline,"Mail [email] with [secret] in ~/x");
+  assert.equal(get(b,"Next"),"token [secret] on [id]");
+  assert.equal(get(b,"Tests"),"Bearer [secret] at https://example.com/a");
+  assert.equal(clean("a\n\u202eb  c"),"a b c");
+  assert.equal(clean("On main at "+sha),"On main at "+sha);
+  assert.equal(clean("x".repeat(500)).length,220);
+  assert.equal(evidence("https://github.com/Gowtham1729/voice-coach/pull/1?token=1"),"https://github.com/Gowtham1729/voice-coach/pull/1");
+  for (const bad of ["javascript:alert(1)","https://github.com/other/repo/pull/1","file:///etc/passwd",
+    "https://github.com/Gowtham1729/voice-coach/../../x",null]) assert.equal(evidence(bad),null);
+});
+test("local evidence opens only viewable files in the two review folders",()=>{
+  const root = "/Users/someone/project";
+  const good = localEvidence("build/reviews/titles/index.html",root);
+  assert.deepEqual(good,{path:root+"/build/reviews/titles/index.html",label:"titles/index.html"});
+  assert.equal(localEvidence(root+"/build/design/share-sheet/",root).path,root+"/build/design/share-sheet");
+  for (const bad of ["build/worktrees/x/a.html","build/reviews/../../.ssh","/etc/passwd","build/reviews/a.command",
+    "build/reviews/Fake.app","build/reviews/Fake.app/Contents","build/reviews/.env","build/reviews",
+    "/Users/other/build/reviews/a.png",null]) assert.equal(localEvidence(bad,root),null,String(bad));
+  let b = make({root,terminal:noted({update:"Screens are in build/design/share-sheet/a.png.",link:"build/reviews/x.app"})});
+  assert.deepEqual(b.links.map(l=>l.label),["share-sheet/a.png · 10m"]);
+  b = make({root,terminal:noted({update:"PR #157",link:"build/reviews/titles"})});
+  assert.deepEqual(b.links.map(l=>l.label),["titles · 10m","PR #157 · 3m"]);
+});
+
+// The real view, twice, against a fake Herdr.
+const el = () => new Proxy(function(){}, {get:(_,k)=>k===Symbol.toPrimitive ? ()=>"" : el(), apply:()=>el()});
+const world = globalThis.fleetWorld = {calls:[],visible:true,tab:"A",
+  panes:[{pane:"pa",mod:"fleet",tab:"A"},{pane:"pb",mod:"fleet",tab:"B"},{pane:"pc",terminal:"t1",tab:"C"}]};
+const fakes = {
+  "gpui-kit":"export class View{}; export const div=()=>globalThis.fleetWorld.el();",
+  "gpui-base":"const e=()=>globalThis.fleetWorld.el(); export const h_flex=e, v_flex=e;",
+  herdr:`const w=globalThis.fleetWorld; export const agents=()=>[], checking=()=>false, focused=()=>({tab:w.tab}),
+    home=()=>"/h", notify=()=>{}, panes=()=>w.panes, run=()=>{}, terminals=()=>[], theme=()=>({}),
+    spaces=()=>[{id:"1",name:"voice-coach",machine:null,active:w.tab==="A"},{id:"2",name:"voice-coach",machine:null,active:w.tab!=="A"}],
+    window=()=>({visible:w.visible}), exec=(c,a)=>{w.calls.push(c); return new Promise(r=>setImmediate(()=>r(w.answer(c))));};`
+};
+world.el = el;
+world.answer = c => ({code:0,stdout:c==="gh" ? "[]" : c==="git" ? "" : JSON.stringify({...mock(),generated_at:new Date().toISOString()})});
+registerHooks({resolve:(id,ctx,next)=>fakes[id] ? {url:"data:text/javascript,"+encodeURIComponent(fakes[id]),shortCircuit:true} : next(id,ctx)});
+
+test("two spaces and a hidden tab share one poll",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.now()});
+  Object.assign(world,{calls:[],visible:true,tab:"A"});
+  const {default:Fleet} = await import("./fleet/main.js");
+  const jobs = [];
+  const copies = [1,2].map(()=>{
+    const view = new Fleet(), copy = {view};
+    copy.cx = {notify:()=>{}, spawn:f=>{jobs.push(f(copy.cx));}, timer:{every:(_,f)=>{copy.tick=f;}}};
+    return copy;
+  });
+  const settle = async () => {while (jobs.length) await Promise.all(jobs.splice(0));};
+  const count = c => world.calls.filter(x=>x===c || (c==="queue" && x.endsWith("device-queue"))).length;
+  for (const c of copies) {c.view.init(null,c.cx); c.view.render(c.cx);}
+  assert.deepEqual([count("gh"),count("git")],[1,1]);
+  await settle();
+  assert.equal(count("queue"),1);
+  // A minute on screen: five-second ticks and renders in both copies.
+  for (let i=0;i<12;i++) {
+    t.mock.timers.tick(5000);
+    for (const c of copies) {c.tick(c.cx); c.view.render(c.cx);}
+    await settle();
+  }
+  assert.deepEqual([count("queue"),count("gh"),count("git")],[5,2,2]);
+  // The other space shows the shared result at once.
+  world.tab = "B"; world.calls = [];
+  for (const c of copies) c.view.render(c.cx);
+  await settle();
+  assert.equal(world.calls.length,0);
+  // A terminal tab, then a covered window: nothing is asked.
+  for (const change of [{tab:"C"},{tab:"A",visible:false}]) {
+    Object.assign(world,change);
+    t.mock.timers.tick(300000);
+    for (const c of copies) {c.tick(c.cx); c.view.render(c.cx);}
+  }
+  await settle();
+  assert.equal(world.calls.length,0);
+});
+test("a link that resolves outside the review folders is not opened",async()=>{
+  const {openFile} = await import("./fleet/main.js"), path = "/h/Desktop/voice-coach/build/reviews/a.png";
+  const answer = world.answer;
+  for (const [real,opened] of [[path,true],["/h/secrets/a.png",false],["",false]]) {
+    world.calls = [];
+    world.answer = () => ({code:0,stdout:real+"\n"});
+    await openFile(path);
+    assert.equal(world.calls.includes("/usr/bin/open"),opened);
+  }
+  world.answer = answer;
+});
+test("a request cut off by a closed tab doesn't block the next one",async()=>{
+  const s = source(10,100,"first");
+  s.run(1000,()=>new Promise(()=>{}));
+  assert.equal(await s.run(1050,async()=>"early",true),false);
+  assert.equal(await s.run(1200,async()=>"next"),true);
+  assert.equal(s.value,"next");
+});
