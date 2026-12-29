@@ -8,7 +8,8 @@ final class PartPlayer: NSObject {
   /// Playing ended because the output it used is gone.
   var onOutputLost: (() -> Void)?
   private(set) var isPlaying = false
-  private let engine: AVAudioEngine
+  /// Stopped from any thread. Xcode 26 needs the marking, and Xcode 27 calls it unnecessary.
+  private nonisolated(unsafe) let engine: AVAudioEngine
   private let node = AVAudioPlayerNode()
   private let file: AVAudioFile
   private let end: Double
