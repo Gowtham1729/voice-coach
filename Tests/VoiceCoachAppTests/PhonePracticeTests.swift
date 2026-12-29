@@ -2,6 +2,7 @@
   import AVFoundation
   import Foundation
   import Observation
+  import SwiftUI
   import Testing
   import VoiceCoachCore
   import VoiceCoachSession
@@ -1300,6 +1301,22 @@
       await creation.value
     }
 
+    @Test("Typing preserves the full layout and reveals whole characters in reading order")
+    func typingTitle() {
+      let characters: [Character] = ["👩🏽‍🚀", "e\u{301}", " ", "مَ", "ر", "ح", "ب", "ا"]
+      let title = String(characters)
+      for count in 0...characters.count {
+        let frame = TypingPracticeTitle.frame(title, showing: count)
+        #expect(Array(frame.characters) == characters)
+        let visible = frame.runs.filter { $0.foregroundColor != .clear }
+          .flatMap { frame[$0.range].characters }
+        #expect(visible == Array(characters.prefix(count)))
+      }
+      let count = SmartTitleRules.maxTitleCharacters
+      #expect(TypingPracticeTitle.interval(for: count) * count <= .milliseconds(560))
+      #expect(TypingPracticeTitle.interval(for: 1) == .milliseconds(32))
+    }
+
     @Test("A new reference title can reveal only where the suggestion was pending")
     func visibleTitle() async throws {
       try await withTitles { phone, _, suggestion in
@@ -1309,11 +1326,14 @@
         let task = try #require(model.pendingTitles[id])
         let app = AppState(model: model, access: phone.access)
         app.open(id)
-        let waiting = try #require(PracticeTitleReveal(app: app, waitingReference: nil))
+        let waiting = try #require(
+          PracticeTitleReveal(app: app, title: "Practice", waitingReference: nil))
+        #expect(PracticeTitleReveal(app: app, title: "Other", waitingReference: nil) == nil)
         #expect(waiting.pending)
         let reference = waiting.referenceID
+        var title = "Practice"
         @MainActor func reveal() -> PracticeTitleReveal? {
-          PracticeTitleReveal(app: app, waitingReference: reference)
+          PracticeTitleReveal(app: app, title: title, waitingReference: reference)
         }
 
         app.path.append(.referenceTranscript)
@@ -1329,14 +1349,19 @@
         suggestion.finish("Evening Train Schedule")
         await task.value
         #expect(app.session?.name == "Evening Train Schedule")
+        #expect(reveal() == nil)
+        title = "Recording"
+        #expect(reveal() == nil)
+        title = "Evening Train Schedule"
         #expect(reveal()?.pending == false)
-        #expect(PracticeTitleReveal(app: app, waitingReference: nil) == nil)
-        #expect(PracticeTitleReveal(app: app, waitingReference: UUID()) == nil)
+        #expect(PracticeTitleReveal(app: app, title: title, waitingReference: nil) == nil)
+        #expect(PracticeTitleReveal(app: app, title: title, waitingReference: UUID()) == nil)
 
         app.setHidesWords(true)
         #expect(reveal() == nil)
         app.setHidesWords(false)
-        model.rename(id, to: "My practice")
+        #expect(PracticeTitleReveal(app: app, title: title, waitingReference: nil) == nil)
+        model.rename(id, to: title)
         #expect(reveal() == nil)
       }
     }

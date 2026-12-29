@@ -64,24 +64,16 @@ struct PracticeScreen: View {
       }
       if let session = app.session, app.draft == nil {
         if scenePhase == .active, !reduceMotion, !voiceOver,
-          let reveal = PracticeTitleReveal(app: app, waitingReference: waitingReference)
+          let reveal = PracticeTitleReveal(
+            app: app, title: title, waitingReference: waitingReference)
         {
           ToolbarItem(placement: .principal) {
-            ZStack {
-              Text(title)
-                .font(.headline)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .id(title)
-                .transition(.blurReplace)
-            }
-            .animation(.easeInOut(duration: 0.28), value: reveal.pending)
-            .id(reveal.referenceID)
-            .onAppear { waitingReference = reveal.referenceID }
-            .onDisappear { waitingReference = nil }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title)
-            .accessibilityAddTraits(.isHeader)
+            TypingPracticeTitle(title: title, pending: reveal.pending)
+              .id(reveal.referenceID)
+              .onAppear { waitingReference = reveal.referenceID }
+              .onDisappear {
+                if waitingReference == reveal.referenceID { waitingReference = nil }
+              }
           }
           .sharedBackgroundVisibility(.hidden)
         }
@@ -151,14 +143,13 @@ struct PracticeScreen: View {
   }
 }
 
-/// Only the same visible reference can go from waiting to named. The title must
-/// change in that update too, so a failed suggestion has nothing to transition.
+/// Only a visible reference that showed “Practice” while waiting can type its new name.
 struct PracticeTitleReveal {
   let referenceID: UUID
   let pending: Bool
 
   @MainActor
-  init?(app: AppState, waitingReference: UUID?) {
+  init?(app: AppState, title: String, waitingReference: UUID?) {
     guard app.path.last == .practice, !app.recorder.isBusy, !app.model.isRequestingPermission,
       let session = app.session,
       let reference = session.mimicReference, !session.hidesWords,
@@ -166,7 +157,53 @@ struct PracticeTitleReveal {
     else { return nil }
     referenceID = reference.take.id
     pending = app.model.pendingTitles[session.id] != nil
-    guard pending || waitingReference == referenceID else { return nil }
+    if pending {
+      guard title == "Practice" else { return nil }
+    } else {
+      guard waitingReference == referenceID, title != "Practice", title == session.name else {
+        return nil
+      }
+    }
+  }
+}
+
+/// The full title always occupies its final position. Only the ink changes, in reading order.
+struct TypingPracticeTitle: View {
+  let title: String
+  let pending: Bool
+  @State private var visible = 0
+
+  var body: some View {
+    Text(pending ? AttributedString(title) : Self.frame(title, showing: visible))
+      .font(.headline)
+      .lineLimit(1)
+      .frame(maxWidth: .infinity)
+      .accessibilityLabel(title)
+      .accessibilityAddTraits(.isHeader)
+      .task(id: pending) {
+        guard !pending, !title.isEmpty else { return }
+        let count = title.count
+        let step = Self.interval(for: count)
+        let start = ContinuousClock.now
+        for position in 1...count {
+          do { try await Task.sleep(until: start + step * position, clock: .continuous) } catch {
+            return
+          }
+          visible = position
+        }
+      }
+  }
+
+  static func interval(for count: Int) -> Duration {
+    min(.milliseconds(32), Duration.milliseconds(560) / max(1, count))
+  }
+
+  static func frame(_ title: String, showing count: Int) -> AttributedString {
+    var text = AttributedString(title)
+    guard count < title.count else { return text }
+    let end = text.characters.index(text.startIndex, offsetBy: count)
+    text[end...].foregroundColor = .clear
+    return text
   }
 }
 
