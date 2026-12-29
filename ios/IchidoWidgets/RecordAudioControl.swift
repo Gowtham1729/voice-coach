@@ -8,10 +8,10 @@ struct RecordAudioControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
     StaticControlConfiguration(kind: "com.gowtham1729.ichido.record-audio") {
       ControlWidgetButton(action: RecordAudioIntent()) {
-        Label("Record iPhone audio", systemImage: "speaker.wave.2")
+        Label("Record app audio", image: "AppAudio")
       }
     }
-    .displayName("Record iPhone audio")
-    .description("Record sound from another app. Your microphone stays off.")
+    .displayName("Record app audio")
+    .description("Open Ichido to record sound from another app. Your microphone stays off.")
   }
 }

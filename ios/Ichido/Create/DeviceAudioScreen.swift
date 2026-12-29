@@ -14,15 +14,15 @@ struct DeviceAudioIntroScreen: View {
   var body: some View {
     CardPage {
       ExplainerCard(
-        title: "Record sound from another app",
-        text: "iOS asks to share your screen. Ichido saves audio only. Your microphone stays off.")
+        title: "Only audio is saved",
+        text: "iOS asks to share your screen. Ichido records only the sound from other apps. Your microphone stays off.")
       ExplainerCard(
-        title: "Replay from the start.",
+        title: "Play your clip",
         text:
-          "Start sharing, switch apps and play the clip. Recording starts with the first sound and stops after 90 seconds. Some apps block audio.",
+          "After you start sharing, switch to the other app and press play. Ichido records up to 90 seconds from the first sound. Some apps block recording.",
         isMain: false)
     }
-    .navigationTitle("Record iPhone audio")
+    .navigationTitle("Record app audio")
     // Leaving takes Cancel then, so the request can't stay open behind another screen.
     .navigationBarBackButtonHidden(model.isRequestingPermission)
     .bottomAction {
@@ -66,7 +66,7 @@ struct DeviceAudioScreen: View {
         }
       }
     }
-    .navigationTitle(hasSound ? "iPhone audio" : "Record iPhone audio")
+    .navigationTitle(hasSound ? "App audio" : "Record app audio")
     .navigationBarBackButtonHidden()
     .toolbar {
       if hasSound {
@@ -98,7 +98,7 @@ struct NoDeviceAudioScreen: View {
       ExplainerCard(
         title: "No audio captured",
         text:
-          "Screen sharing ended. Some apps block recording. Replay a different clip or import one you already have."
+          "Some apps block recording. Try another clip or import one below."
       )
       VStack(spacing: 0) {
         LinkRow(title: "From Files…", symbol: "folder") { importing = .files }
@@ -107,10 +107,10 @@ struct NoDeviceAudioScreen: View {
       }
       .card(padding: 12)
     }
-    .navigationTitle("Record iPhone audio")
+    .navigationTitle("Record app audio")
     .bottomAction {
       VStack(spacing: 10) {
-        DockCue("Try again asks to share your screen. Mic off.")
+        DockCue("You’ll be asked to share your screen again.")
         DockButton(title: "Try again") { model.captureMimicReferencePressed() }
           .disabled(!model.canRecordTake)
       }

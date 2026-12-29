@@ -6,7 +6,7 @@
 
   @testable import Ichido
 
-  @Suite("Record iPhone audio control", .serialized)
+  @Suite("Record app audio control", .serialized)
   @MainActor
   struct AudioControlTests {
     private func withControl(

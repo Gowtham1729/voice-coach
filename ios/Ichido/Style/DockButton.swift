@@ -7,6 +7,7 @@ struct DockButton: View {
 
   let title: String
   var symbol: String?
+  var customSymbol: ImageResource?
   var style = Style.main
   let action: () -> Void
   @State private var shownAt = TimeInterval.infinity
@@ -16,7 +17,13 @@ struct DockButton: View {
       if !TapSequence.repeats(from: shownAt) { action() }
     } label: {
       Group {
-        if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
+        if let customSymbol {
+          Label(title, image: customSymbol)
+        } else if let symbol {
+          Label(title, systemImage: symbol)
+        } else {
+          Text(title)
+        }
       }
       .font(.headline)
       .foregroundStyle(style == .soft ? Phone.dockTintText : .white)

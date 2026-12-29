@@ -16,11 +16,11 @@ struct RecordAudioIntent: OpenIntent {
     case audio
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Screen"
     static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-      .audio: "Record iPhone audio"
+      .audio: "Record app audio"
     ]
   }
 
-  static let title: LocalizedStringResource = "Record iPhone audio"
+  static let title: LocalizedStringResource = "Record app audio"
   static let isDiscoverable = false
   static let supportedModes: IntentModes = .foreground(.immediate)
   static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
