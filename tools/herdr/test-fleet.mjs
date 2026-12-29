@@ -1,8 +1,9 @@
 import {test} from "node:test";
 import {registerHooks} from "node:module";
 import {strict as assert} from "node:assert";
-import {age, issue, parse, roster, slots, states} from "./fleet/status.js";
+import {age, issue, machines, parse, roster, slots, states} from "./fleet/status.js";
 import {source} from "./fleet/poll.js";
+import {plain, tasks} from "./fleet/tasks.js";
 import {brief, checks, clean, evidence, localEvidence, parseBranches, parsePulls, pull} from "./fleet/brief.js";
 const now = Date.now();
 const row = (t, slot, place) => ({ticket:"GOW-1",terminal:t,slot,place,flags:[],owner:"live",
@@ -80,10 +81,10 @@ const get = (b,label) => b.rows.find(r=>r.label===label)?.text;
 test("a brief leads with what changed and invents nothing without a source",()=>{
   const b = make({terminal:noted({update:"Typing preview ready.",next:"Check it on the iPhone."})});
   assert.equal(b.headline,"Typing preview ready.");
-  assert.deepEqual([b.name,b.ticket,b.stamp],["Titles · Opus 5.6","GOW-1","10m ago"]);
+  assert.deepEqual([b.name,b.ticket,b.time],["Titles · Opus 5.6","GOW-1",at]);
   assert.deepEqual(b.rows.map(r=>r.label),["Next"]);
   const none = make({terminal:undefined});
-  assert.deepEqual([none.headline,none.stamp,none.rows,none.links],["","",[],[]]);
+  assert.deepEqual([none.headline,none.time,none.rows,none.links],["",null,[],[]]);
 });
 test("CI belongs to the exact commit, passed and failed kept apart",()=>{
   const cited = noted({update:"39 passed on PR #157 at a095bc8."});
@@ -117,21 +118,22 @@ test("queued work says what it waits for and differs from working",()=>{
   assert.match(get(make({groups}),"Waiting"),/queue paused/);
 });
 test("a decision shows only when an agent asks or Herdr reports it blocked",()=>{
-  assert.equal(get(make({terminal:noted({decide:"Keep the old title?"})}),"Decide"),"Keep the old title?");
-  assert.equal(get(make({agent:agent({status:"blocked"})}),"Decide"),"Open the task to answer");
-  assert.equal(get(make({agent:agent({status:"done"}),terminal:noted({update:"Done."})}),"Decide"),undefined);
+  const b = make({terminal:noted({decide:"Keep the old title?"})});
+  assert.deepEqual([b.ask,b.asked],["Keep the old title?",at]);
+  assert.equal(make({agent:agent({status:"blocked"})}).ask,"Waiting for your answer");
+  assert.equal(make({agent:agent({status:"blocked"}),terminal:noted({},{msg:"Allow this command?"})}).ask,"Allow this command?");
+  assert.equal(make({agent:agent({status:"done"}),terminal:noted({update:"Done."})}).ask,"");
 });
 test("turns and commits date a note without anyone updating it",()=>{
   const terminal = noted({update:"Old news."},{msg:"Running tests"});
   let b = make({terminal,agent:agent({since:(at+300)*1000})});
-  assert.equal(b.stamp,"10m ago · before this turn");
   assert.equal(get(b,"Now"),"Running tests");
-  const branches = parseBranches({code:0,stdout:["fix/titles",sha,at+480,"Type the title in place"].join("\t")+"\n"});
+  const branches = parseBranches({code:0,stdout:["fix/titles",sha,at+480,"GOW-1 Type the title in place"].join("\t")+"\n"});
   b = make({terminal,branch:"fix/titles",branches});
-  assert.equal(b.headline,"Committed a095bc8 · Type the title in place");
-  assert.deepEqual([b.stamp,get(b,"Earlier")],["2m ago","Old news."]);
+  assert.deepEqual([b.headline,b.time],["Type the title in place",at+480]);
+  assert.deepEqual([get(b,"Commit"),get(b,"Earlier")],["a095bc8","Old news."]);
   assert.equal(make({terminal,branch:"main",branches}).headline,"Old news.");
-  for (const bad of ["",now,"soon"]) assert.equal(make({terminal:noted({update:"Hi",at:bad})}).stamp,"Note has no time");
+  for (const bad of ["",now,"soon"]) assert.equal(make({terminal:noted({update:"Hi",at:bad})}).time,null);
 });
 test("secrets, emails, home folders and device IDs never reach the screen",()=>{
   const b = make({terminal:noted({update:"Mail a.b@example.com with ghp_"+"a1".repeat(12)+" in /Users/someone/x",
@@ -161,6 +163,55 @@ test("local evidence opens only viewable files in the two review folders",()=>{
   assert.deepEqual(b.links.map(l=>l.label),["titles · 10m","PR #157 · 3m"]);
 });
 
+const member = (address,tab_name,status,labels={}) => {
+  const a = {address,tab_name,status,since:now};
+  return {a,b:brief({agent:a,terminal:noted(labels),now,groups:[],pulls:null})};
+};
+test("agents on one ticket are one task, named without models or roles",()=>{
+  const {moving,needs,replied,quiet} = tasks([
+    member("t9","Ichido · Orchestrator","working",{update:"Checking."}),
+    member("t4","Ask AI · Coaching · GOW-14","done",{update:"Older.",at:at-60}),
+    member("t5","Ask AI · Review · GOW-14","working",{update:"Newer."}),
+    member("t1","Titles · Opus 5.6 · GOW-2","working"),
+    member("t6","Details · Opus 5.6 · GOW-15","working",{update:"Builds."}),
+    member("t7","Details · Design · GOW-15","done",{update:"Drawn.",decide:"Approve the design?"}),
+    member("t8","Clip · GOW-18","done"),member("t3","Voice · GOW-16","idle")]);
+  // Ticket order, so a new update doesn't move a row.
+  assert.deepEqual(moving.map(t=>[t.name,t.members.length,t.lead.headline]),[["Titles",1,""],["Ask AI",2,"Newer."]]);
+  assert.deepEqual(moving[1].members.map(m=>m.role),["Review","Coaching"]);
+  assert.deepEqual(needs.map(t=>[t.name,t.asks.map(m=>m.b.ask)]),[["Details",["Approve the design?"]]]);
+  assert.deepEqual([replied.map(t=>t.name),quiet.map(t=>t.name)],[["Clip"],["Voice","Ichido · Orchestrator"]]);
+});
+test("a closed row hides hashes and names tasks instead of terminals",()=>{
+  const names = new Map([["t2p","Direct iPhone UI"]]);
+  assert.equal(plain("Signed a095bc8 code. Merged at a095bc8.",names),"Signed code. Merged.");
+  assert.equal(plain("After t2p and t9z, 1234567 samples and defaced walls",names),"After Direct iPhone UI and t9z, 1234567 samples and defaced walls");
+  assert.equal(plain("",names),"");
+});
+test("a helper without a ticket still surfaces when it needs an answer",()=>{
+  const {needs,quiet} = tasks([member("t9","Ichido · Orchestrator","blocked")]);
+  assert.deepEqual([needs.length,quiet.length],[1,0]);
+});
+test("a row warns about a failure before a wait",()=>{
+  const waits = member("t1","Titles · GOW-2","working",{wait:"The iPhone"});
+  assert.equal(tasks([waits]).moving[0].trouble.short,"Waiting: The iPhone");
+  const failed = {a:{address:"t2"},b:make({agent:agent({tab_name:"Titles · GOW-2"}),terminal:noted({update:"PR #157"}),
+    pulls:{list:[pr({statusCheckRollup:[check("ios","COMPLETED","FAILURE")]})]}})};
+  assert.equal(tasks([waits,failed]).moving[0].trouble.short,"CI failed on PR #157");
+});
+test("machines are one line each and never look free when paused or held",()=>{
+  const data = mock(), text = () => machines(slots(read(data))).map(m=>m.name+": "+m.text);
+  assert.deepEqual(text(),["Simulators: 2 of 2 in use · 2 waiting","Cloud runs: Not set up","Build folders: None in use"]);
+  Object.assign(data.resources[0],{in_use:0,holders:[],queue:[]});
+  Object.assign(data.resources[2],{capacity:1,open:true});
+  assert.deepEqual(text().slice(0,2),["Simulators: Free","Cloud runs: Free"]);
+  data.resources[0].open = false;
+  assert.equal(text()[0],"Simulators: Paused");
+  Object.assign(data.resources[0],{in_use:1,holders:[{...row("t1","sim-1"),owner:"gone",flags:["quarantined"]}]});
+  assert.equal(text()[0],"Simulators: 1 of 2 in use · Paused");
+  assert.deepEqual(machines(slots(read(data)))[0].problems,["GOW-1: Owner left · slot held"]);
+});
+
 // The real view, twice, against a fake Herdr.
 function el() {
   let id;
@@ -172,13 +223,13 @@ function el() {
   }});
   return e;
 }
-const world = globalThis.fleetWorld = {calls:[],clicks:{},text:[],agents:[],visible:true,tab:"A",
+const world = globalThis.fleetWorld = {calls:[],runs:[],clicks:{},text:[],agents:[],visible:true,tab:"A",
   panes:[{pane:"pa",mod:"fleet",tab:"A"},{pane:"pb",mod:"fleet",tab:"B"},{pane:"pc",terminal:"t1",tab:"C"}]};
 const fakes = {
-  "gpui-kit":"export class View{}; export const div=()=>globalThis.fleetWorld.el();",
+  "gpui-kit":"export class View{}; export const div=()=>globalThis.fleetWorld.el(), svg=div;",
   "gpui-base":"const e=()=>globalThis.fleetWorld.el(); export const h_flex=e, v_flex=e, Switch={new:id=>e().id(id)};",
   herdr:`const w=globalThis.fleetWorld; export const agents=()=>w.agents, checking=()=>false, focused=()=>({tab:w.tab}),
-    home=()=>"/h", notify=()=>{}, panes=()=>w.panes, run=()=>{}, terminals=()=>w.terminals||[], theme=()=>({}),
+    home=()=>"/h", notify=()=>{}, panes=()=>w.panes, run=(c,a)=>{w.runs.push([c,a]);}, terminals=()=>w.terminals||[], theme=()=>({}),
     spaces=()=>[{id:"1",name:"voice-coach",machine:null,active:w.tab==="A"},{id:"2",name:"voice-coach",machine:null,active:w.tab!=="A"}],
     window=()=>({visible:w.visible,active:false}), exec=(c,a)=>{w.calls.push(c); return new Promise(r=>setImmediate(()=>r(w.answer(c,a))));};`
 };
@@ -209,7 +260,7 @@ const openTwo = async (restart="") => {
         await each(c=>c.tick(c.cx));
       }
     },
-    async click(id) {world.clicks[id]({},copies[0].cx); await settle();}
+    async click(id) {world.clicks[id]({},{...copies[0].cx,stop_propagation(){}}); await settle();}
   };
 };
 const count = c => world.calls.filter(x=>x===c || (c==="queue" && x.endsWith("device-queue"))).length;
@@ -248,6 +299,9 @@ test("a selected Fleet stays current when Herdr reports it hidden, and Refresh a
   // Six minutes in two copies: about one queue read per 45 seconds and one CI read per two minutes.
   assert.deepEqual(asked(),[9,4,4]);
   await fleet.render();
+  assert.doesNotMatch(world.text.join(),/ios|CI failed/);
+  await fleet.click("task-GOW-1");
+  await fleet.render();
   assert.match(world.text.join(),/ios running/);
   // The failure shows after one press, whatever the window reports.
   ios = check("ios","COMPLETED","FAILURE");
@@ -257,12 +311,36 @@ test("a selected Fleet stays current when Herdr reports it hidden, and Refresh a
   assert.deepEqual(asked(),[1,1,1]);
   await fleet.render();
   assert.match(world.text.join(),/ios failed at a095bc8/);
+  await fleet.click("task-GOW-1");
+  await fleet.render();
+  assert.match(world.text.join(),/CI failed on PR #157/);
   // Back in view, the normal pace returns on the next tick.
   await fleet.wait(t.mock.timers,20);
   Object.assign(world,{calls:[],visible:true});
   await fleet.wait(t.mock.timers,5);
   assert.equal(count("queue"),1);
   Object.assign(world,{answer,agents:[],terminals:[]});
+});
+test("a decision leads the page and its button opens the agent that asked",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.now()+1.5e7});
+  Object.assign(world,{calls:[],runs:[],visible:true,tab:"A",
+    agents:[{...agent({address:"t7",tab_name:"Details · Design · GOW-15",status:"done"}),space:"1"},{...agent({address:"t6",tab_name:"Details · GOW-15"}),space:"1"}],
+    terminals:[{address:"t7",...noted({update:"One cue.",decide:"Approve the design?"})},{address:"t6",...noted({update:"Builds.",next:"Test it."})}]});
+  const fleet = await openTwo();
+  await fleet.render();
+  assert.match(world.text.join("\n"),/^1 thing needs you\n(Open agent\n)?Approve the design\?\nOne cue\./m);
+  assert.doesNotMatch(world.text.join("\n"),/Test it\./);
+  await fleet.click("ask-t7");
+  assert.deepEqual(world.runs,[["agent.focus",{terminal:"t7"}]]);
+  await fleet.click("task-GOW-15");
+  await fleet.render();
+  assert.match(world.text.join("\n"),/Builds\.[^]*Test it\./);
+  world.agents[1].status = "blocked";
+  await fleet.render();
+  assert.match(world.text.join("\n"),/^2 things need you/m);
+  Object.assign(world,{agents:[],terminals:[]});
+  await fleet.render();
+  assert.match(world.text.join("\n"),/Nothing needs you/);
 });
 test("a link that resolves outside the review folders is not opened",async()=>{
   const {openFile} = await import("./fleet/main.js"), path = "/h/Desktop/voice-coach/build/reviews/a.png";
@@ -310,6 +388,7 @@ function phoneQueue(holder) {
     }};
   return q;
 }
+const phoneCard = text => text.slice(text.indexOf("iPhone\n")).split("\nSimulators")[0];
 const held = more => ({...row("t5","iphone-1"),id:19,ticket:"GOW-23",...more});
 let later = 2e7;
 async function withPhone(t, holder, setup={}) {
@@ -328,9 +407,8 @@ test("one press asks for the iPhone, names who is finishing and never calls it f
   await press();
   assert.deepEqual(q.writes,["on --expect 0 --json"]);
   let text = await shown();
-  assert.match(text,/Finishing/);
-  assert.match(text,/Not free yet. GOW-23 · t5 is finishing/);
-  assert.doesNotMatch(text,/You have it|handback_requested/);
+  assert.match(phoneCard(text),/^iPhone\nNot free yet\nGOW-23 is finishing/);
+  assert.doesNotMatch(phoneCard(text),/You have it|Free|handback_requested/);
   // One message to the holder, and none from polling.
   assert.equal(q.sent.length,1);
   assert.deepEqual(q.sent[0].slice(0,2),["send","t5"]);
@@ -350,8 +428,7 @@ test("one press asks for the iPhone, names who is finishing and never calls it f
   assert.equal(q.writes[1],"off --expect 1 --json");
   await restarted.render();
   text = world.text.join("\n");
-  assert.match(text,/Available/);
-  assert.match(text,/Last recorded build aaaaaaa/);
+  assert.match(phoneCard(text),/^iPhone\nFree\nLast recorded build aaaaaaa/);
   assert.equal(q.sent.length,1);
 });
 test("returning it leaves a separate pause in place",async t=>{
@@ -360,7 +437,7 @@ test("returning it leaves a separate pause in place",async t=>{
   assert.match(await shown(),/You have it/);
   await press();
   assert.equal(q.on,false);
-  assert.doesNotMatch(await shown(),/Available|You have it/);
+  assert.match(phoneCard(await shown()),/^iPhone\nPaused\n/);
 });
 test("a double press or a second tab can't flip it back",async t=>{
   const {q,shown,press} = await withPhone(t,held());
@@ -423,7 +500,7 @@ test("a failed, timed-out or unreadable request is never shown as done",async t=
   q.write = a => {q.set(a[1]==="on",Number(a[3])); return Promise.reject(new Error("timed out"));};
   await press();
   text = await shown();
-  assert.match(text,/Finishing/);
+  assert.match(phoneCard(text),/GOW-23 is finishing/);
   assert.doesNotMatch(text,/Not confirmed/);
   assert.equal(q.sent.length,0);
   // A repeat that changed nothing isn't a new request.
@@ -431,13 +508,13 @@ test("a failed, timed-out or unreadable request is never shown as done",async t=
   await shown();
   q.write = a => {const {code,stdout} = q.set(a[1]==="on",Number(a[3])); return {code,stdout:JSON.stringify({...JSON.parse(stdout),changed:false})};};
   await press();
-  assert.match(await shown(),/Finishing/);
+  assert.match(phoneCard(await shown()),/GOW-23 is finishing/);
   assert.equal(q.sent.length,0);
   q.broken = true;
   await press();
   text = await shown();
-  assert.match(text,/Queue unavailable[^]*Unknown/);
-  assert.doesNotMatch(text,/I'm using it|Available|You have it/);
+  assert.match(phoneCard(text),/^iPhone\nUnknown\nQueue unavailable/);
+  assert.doesNotMatch(text,/I'm using it|Free|You have it|Simulators/);
 });
 test("only a live holder with a valid address is messaged, and a missed message shows",async t=>{
   for (const [holder,sent] of [[held({owner:"gone",flags:["quarantined","handback_requested"]}),0],[held({terminal:"t5; ls"}),0],[held({ticket:"--force"}),0],[null,0],[held(),1]]) {
@@ -446,8 +523,8 @@ test("only a live holder with a valid address is messaged, and a missed message 
       await press();
       assert.equal(q.sent.length,sent);
       const text = await shown();
-      if (holder?.owner === "gone") assert.match(text,/Finishing[^]*Owner left · slot held/);
-      if (holder) assert.doesNotMatch(text,/You have it/);
+      if (holder?.owner === "gone") assert.match(text,/is finishing[^]*Owner left · slot held/);
+      if (holder) assert.doesNotMatch(phoneCard(text),/You have it|Free/);
       assert.equal(/may not have seen/.test(text),sent===1);
     });
   }

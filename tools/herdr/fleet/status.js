@@ -120,7 +120,7 @@ export function machines(devices) {
     const text = [used ? total + " in use" : ""];
     if (places.some(d => d.state === "Unconfigured")) text.push("Not set up");
     else if (places.some(d => d.paused)) text.push("Paused");
-    else if (!used && !waiting) text.push("Free");
+    else if (!used && !waiting) text.push(kind === "path" ? "None in use" : "Free");
     if (waiting) text.push(waiting + " waiting");
     const problems = rows.filter(d => d.row && issue(d.row)).map(d => d.row.ticket + ": " + issue(d.row));
     return { name, text:text.filter(Boolean).join(" · "), problems };

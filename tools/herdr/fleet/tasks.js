@@ -2,6 +2,13 @@
 const model = /^(opus|sonnet|haiku|fable|claude|gpt|codex|gemini|grok)\b[\s\w.-]*$/i;
 const parts = name => name.split(/\s+·\s+/).filter(p => p && !model.test(p));
 
+// The short form of an update: no commit hashes, and tasks instead of terminal addresses.
+// Opening a task shows the text as it was written.
+export function plain(text, names) {
+  return text.replace(/\s+(?:(?:at|on|from|to)\s+)?(?=[a-f]*\d)(?=\d*[a-f])[a-f0-9]{7,40}\b/g, "")
+    .replace(/\bt\d[0-9a-z]*\b/g, address => names.get(address) || address);
+}
+
 function commonName(members) {
   const count = new Map();
   for (const { b } of members) {

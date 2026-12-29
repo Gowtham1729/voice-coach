@@ -1,6 +1,6 @@
 // Turns Herdr's agent state, labels, the device queue, Git and GitHub into one short brief per task.
 // Every line needs a source. With no source the line is left out, never guessed.
-import { age, labels, states } from "./status.js";
+import { age, labels } from "./status.js";
 
 const secrets = [
   [/(\bhttps?:\/\/)[^\s/@]+@/gi, "$1"],
@@ -171,21 +171,14 @@ export function brief({ agent, terminal, branch, groups, pulls, branches, root, 
   const page = ci?.url || evidence(pr?.url);
   if (page && page !== custom) link({ url:page }, ci.url ? "Failed run" : "PR #" + pr.number,
     ci.last ? ci.last / 1000 : Date.parse(pr.updatedAt) / 1000);
-  let stamp = "";
-  if (committed) stamp = age(now / 1000 - commit.time) + " ago";
-  else if (note && !at) stamp = "Note has no time";
-  else if (note) stamp = age(now / 1000 - at) + " ago" + (old ? " · before this turn" : "");
   return {
     ...title(agent),
     state: blocked ? "blocked" : queued.length ? "queued" : agent.status,
     ask: ask || (blocked ? message || "Waiting for your answer" : ""),
     asked: ask ? at : (agent.since || 0) / 1000 || null,
     headline: committed ? clean(commit.subject).replace(/^GOW-\d+[\s:·-]*/, "") : note,
-    time: committed ? commit.time : note && at,
-    stamp,
+    time: committed ? commit.time : (note && at) || null,
     rows,
     links
   };
 }
-
-export const stateName = key => key === "queued" ? "Queued" : states[key] || "Unknown";

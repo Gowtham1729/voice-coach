@@ -3,7 +3,7 @@ import { Switch, h_flex, v_flex } from "gpui-base";
 import { agents, checking, exec, focused, home, notify, panes, run, spaces, terminals, theme, window } from "herdr";
 import { age, issue, machines, parse, roster, slots } from "./status.js";
 import { brief, clean, localEvidence, parseBranches, parsePulls } from "./brief.js";
-import { tasks } from "./tasks.js";
+import { plain, tasks } from "./tasks.js";
 import { source } from "./poll.js";
 import { phoneSwitch } from "./phone.js";
 
@@ -124,6 +124,7 @@ export default class Fleet extends View {
     const tones = {bad:t.blocked, busy:t.working, good:t.ansi2 || t.done, muted:t.muted};
     const all = v_flex().gap(16).pt(12);
     for (const {a,b,role} of task.members) {
+      if (b.ask && !b.rows.length && b.links.length < 2) continue; // The question above already says it all.
       const who = [role || a.program?.name || a.app, ago(b.time,now)].filter(Boolean).join(" · ");
       const block = v_flex().gap(6).child(row().child(line(who,t.muted,13).flex_1().min_w(0)).child(this.openAgent(a,"open-"+a.address,t)));
       const above = task.asks.length ? b.ask : b === task.lead;
@@ -141,14 +142,14 @@ export default class Fleet extends View {
     return all;
   }
 
-  task(task, t, now) {
-    const open = this.open.has(task.key);
+  task(task, names, t, now) {
+    const open = this.open.has(task.key), text = task.lead.headline;
     const meta = [task.members.length > 1 && many(task.members.length,"agent"), ago(task.lead.time,now)].filter(Boolean).join(" · ");
     const body = v_flex().gap(4).px(14).py(13).rounded(10)
       .child(row().child(line(task.name,t.foreground,15).font_semibold().flex_1().min_w(0))
         .child(line(meta,t.muted,12).flex_none()).child(this.chevron(open,t)))
-      .child(prose(task.lead.headline || "No update shared yet",task.lead.headline ? t.foreground + "b8" : t.muted).pr(26));
-    if (task.trouble && !open) body.child(line(task.trouble.short,
+      .child(prose((open ? text : plain(text,names)) || "No update shared yet",text ? t.foreground + "b8" : t.muted).pr(26));
+    if (task.trouble && !open) body.child(line(plain(task.trouble.short,names),
       task.trouble.tone === "bad" ? t.blocked : t.working,13).pr(26));
     if (open) body.child(this.details(task,t,now));
     return this.toggle(body,task,t);
@@ -194,7 +195,7 @@ export default class Fleet extends View {
         cx.spawn(async cx => { await phone.set(human, Date.now()); cx.notify(); });
         cx.notify();
       })
-      .child(row().px(16).py(12).child(words).child(track.child(div().size(18).rounded(9).bg(human.on ? t.surface : t.foreground))));
+      .child(row().px(16).py(12).child(words).child(track.child(div().size(18).rounded(9).bg("#ffffff"))));
   }
 
   phoneCard(snapshot, error, devices, names, t, now) {
@@ -254,7 +255,7 @@ export default class Fleet extends View {
       groups:error ? [] : snapshot.groups, root:project(), pulls:local ? pulls : null, branches:local ? branches : null})})));
     const names = new Map(Object.values(work).flat().flatMap(task => task.members.map(m => [m.a.address,task.name])));
 
-    const count = work.needs.length;
+    const count = work.needs.flatMap(task => task.asks).length;
     const main = v_flex().gap(26).child(prose(count ? many(count,"thing") + (count === 1 ? " needs you" : " need you")
       : "Nothing needs you",t.foreground,24).font_semibold().px(14));
     if (count) {
@@ -262,10 +263,10 @@ export default class Fleet extends View {
       for (const task of work.needs) asks.child(this.ask(task,t,now));
       main.child(asks);
     }
-    for (const [title,list] of [["In progress",work.moving],["New reply",work.replied]]) {
+    for (const [title,list] of [["In progress",work.moving],["Unread replies",work.replied]]) {
       if (!list.length) continue;
       const rows = v_flex().child(label(title + " · " + list.length,t).px(14).pb(4));
-      for (const task of list) rows.child(this.task(task,t,now));
+      for (const task of list) rows.child(this.task(task,names,t,now));
       main.child(rows);
     }
     if (work.quiet.length) {
