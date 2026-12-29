@@ -35,10 +35,10 @@ FAKE
 cat > "$WORK/bin/queue" <<'FAKE'
 #!/bin/zsh
 [[ "$*" == "check GOW-1 iphone" ]] || exit 1
-# NOW is the number at first. LATER is the number once the iPhone has been queried.
-[[ -z "${LATER:-}" || ! -e "$QUERIED" ]] || NOW="$LATER"
+# LATER and LATER_GRANT are the answers once the iPhone has been queried.
+if [[ -e "$QUERIED" ]]; then NOW="${LATER:-${NOW:-}}" GRANT="${LATER_GRANT:-${GRANT:-}}"; fi
 (( ${QUEUE_EXIT:-0} == 0 )) || exit $QUEUE_EXIT
-print "GO #7 GOW-1 iphone abcdef1234\n${QUEUE_LINE-human use change ${NOW:-3}}"
+print "GO #${GRANT:-7} GOW-1 iphone ${COMMIT:-abcdef1234}\n${QUEUE_LINE-human use change ${NOW:-3}}"
 FAKE
 chmod +x "$WORK"/bin/*
 
@@ -102,7 +102,8 @@ expect 1 "SETUP BLOCKED iOS didn" "automation not allowed" NO_AUTH=1 -- $GOOD
 expect 1 "TEST FAILED" "xcodebuild failed" XCODE_EXIT=65 -- $GOOD
 
 OWN=($TEST1 $HELD --own-sample)
-MINE="42 abcdef1 3 t1"
+PHONE="$(print phone | shasum -a 256 | cut -d" " -f1)"
+MINE="$PHONE 7 abcdef1234 3 t1 42"
 own() {
   rm -f "$SESSION"
   [[ -z "$1" ]] || print -r -- "$1" > "$SESSION"
@@ -111,16 +112,21 @@ own() {
 }
 own "$MINE" 1 PASSED "own idle sample, lit screen, nobody asked" LIGHT=on -- $OWN
 own "" 0 "isn't the Sample" "own sample without a passing run" -- $OWN
-own "41 abcdef1 3 t1" 0 "isn't the Sample" "Ichido was opened again" -- $OWN
-own "42 1234567 3 t1" 0 "isn't the Sample" "own sample of another commit" -- $OWN
-own "42 abcdef1 2 t1" 0 "isn't the Sample" "own sample before a handback" -- $OWN
-own "42 abcdef1 3 t2" 0 "isn't the Sample" "another terminal's sample" -- $OWN
+own "$PHONE 7 abcdef1234 3 t1 41" 0 "isn't the Sample" "Ichido was opened again" -- $OWN
+own "$PHONE 7 abcdef1999 3 t1 42" 0 "isn't the Sample" "own sample of another commit" -- $OWN
+own "$PHONE 7 abcdef1234 2 t1 42" 0 "isn't the Sample" "own sample before a handback" -- $OWN
+own "$PHONE 7 abcdef1234 3 t2 42" 0 "isn't the Sample" "another terminal's sample" -- $OWN
+own "${MINE/$PHONE/0000}" 0 "isn't the Sample" "same PID on another iPhone" -- $OWN
+own "$MINE" 0 "isn't the Sample" "same PID after someone else held the iPhone" GRANT=8 -- $OWN
+own "$MINE" 0 "isn't the Sample" "same short commit, another full one" COMMIT=abcdef1999 -- $OWN
+own "$MINE" 0 "needs a Herdr terminal" "own sample without a terminal" HC_TERMINAL_ID= -- $OWN
 own "$MINE" 0 "isn't the Sample" "own sample has closed" PID= -- $OWN
 own "$MINE" 0 "is locked" "own sample, locked iPhone" LOCKED=true -- $OWN
 own "$MINE" 0 "isn't known to be yours" "ownership is never assumed" -- $TEST1 $HELD
 own "$MINE" 0 "isn't known to be yours" "--attended alone clears nothing" -- $TEST1 $HELD --attended
 own "$MINE" 0 "Each run is one attempt" "two kinds of clearance" -- $OWN --replace-pid 42
-own "$MINE" 0 "is 4, not 3" "a person took the iPhone during the checks" LATER=4 -- $OWN
+own "$MINE" 0 "changed during the checks" "a person took the iPhone during the checks" LATER=4 -- $OWN
+own "$MINE" 0 "changed during the checks" "another grant during the checks" LATER_GRANT=8 -- $OWN
 
 # A failed run may leave a sheet open, so it proves nothing about the next one.
 own "$MINE" 1 "TEST FAILED" "failed run" XCODE_EXIT=65 -- $OWN
@@ -128,6 +134,9 @@ expect 0 "isn't the Sample" "own sample after a failed run" -- $OWN
 rm -f "$SESSION"
 expect 1 PASSED "a passing run records its copy" -- $GOOD
 expect 1 PASSED "and the next run may use it" LIGHT=on -- $OWN
+rm -f "$SESSION"
+expect 1 PASSED "a run without a terminal" HC_TERMINAL_ID= -- $GOOD
+expect 0 "isn't the Sample" "leaves nothing to reuse" -- $OWN
 
 expect 0 "asked for the iPhone back" "handback" QUEUE_EXIT=5 -- $OWN
 if [[ -e "$QUERIED" ]]; then

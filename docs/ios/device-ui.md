@@ -34,7 +34,7 @@ Each `run` is one attempt. **Read the result before you run again.** A pass mean
 - Nobody has asked for the iPhone back. If someone has, start nothing and release it. A test that is already running finishes first, in one to two minutes.
 - You may end the open copy of Ichido, because starting a test ends it. Either Ichido is closed, or one of these applies.
 
-**Your own idle sample.** Add `--own-sample`. The owner has cleared this case for good, so don’t ask again, even if the screen is on. With it **you state** that Sample practices is idle and nobody has used it since your last run, and that nothing is being recorded, saved or picked. The script checks that the process, commit, terminal and change number are the ones your last passing run left. After a failed run, a handback or a new process, it refuses.
+**Your own idle sample.** Add `--own-sample`. The owner has cleared this case for good, so don’t ask again, even if the screen is on. With it **you state** that Sample practices is idle and nobody has used it since your last run, and that nothing is being recorded, saved or picked. The script checks that the iPhone, queue grant, terminal, full commit, change number and process are the ones your last passing run left. After a failed run, a release, a handback or a new process, it refuses.
 
 **Any other running Ichido.** Ask whoever used it. If they say it can close, add `--replace-pid <PID>` with the PID from `check`. Add `--attended` if they also agreed while the screen is on. An idle screen doesn’t show whether someone is recording or writing, and `--attended` alone clears nothing.
 

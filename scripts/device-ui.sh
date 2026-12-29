@@ -79,8 +79,8 @@ ichido_pid() {
 }
 
 # This terminal must hold the iPhone for the commit its owner confirmed, and nobody may have asked
-# for it back. Prints the human use change number.
-queue_change() {
+# for it back. Prints the grant, the full commit and the human use change number.
+queue_grant() {
   [[ -n "$TICKET" ]] || fail "Add --ticket"
   [[ "$REV" =~ '^[0-9a-f]{7,40}$' ]] || fail "Add --rev with the commit on the iPhone"
   local queue="${DEVICE_QUEUE:-scripts/device-queue}" answer exit_code=0
@@ -91,17 +91,23 @@ queue_change() {
     5) fail "A person asked for the iPhone back. Start nothing, then release it" ;;
     *) fail "The queue didn't confirm the iPhone for $TICKET, exit $exit_code" ;;
   esac
-  [[ "$answer" =~ "^GO #[0-9]+ $TICKET iphone ${REV}[0-9a-f]*"$'\n'"human use change ([0-9]+)$" ]] ||
+  [[ "$answer" =~ "^GO #([0-9]+) $TICKET iphone (${REV}[0-9a-f]*)"$'\n'"human use change ([0-9]+)$" ]] ||
     fail "The queue doesn't have the iPhone for $TICKET at $REV"
-  print -r -- "$match[1]"
+  print -r -- "$match"
 }
 
-# What a passing run leaves open: Sample practices on Recording 2 details, nothing recording or open.
-session() { print -r -- "$1 $REV $CHANGE ${HC_TERMINAL_ID:-}"; }
+# Names the copy a passing run leaves open: Sample practices on Recording 2 details, nothing recording
+# or open. Only this iPhone, grant, terminal, commit, change number and process match it again.
+session() {
+  local phone
+  phone="$(print -r -- "$TARGET" | shasum -a 256)"
+  print -r -- "${phone%% *} $GRANT ${HC_TERMINAL_ID:?} $1"
+}
 
 # `run` starts Ichido again, which ends the copy that is open.
 check_replacement() {
   if (( OWN_SAMPLE )); then
+    [[ -n "${HC_TERMINAL_ID:-}" ]] || fail "--own-sample needs a Herdr terminal"
     [[ -n "$ICHIDO_PID" && "$(cat "$OUT/session" 2>/dev/null)" == "$(session "$ICHIDO_PID")" ]] ||
       fail "This isn't the Sample practices copy your last passing run left open. Ask whoever used it"
     return
@@ -115,9 +121,9 @@ check_replacement() {
 }
 
 # Stops if this terminal lost the iPhone, or a person took it since `check`.
-check_change() {
-  local now
-  now="$(queue_change)"
+check_grant() {
+  GRANT="$(queue_grant)"
+  local now="${GRANT##* }"
   [[ "$now" == "$CHANGE" ]] ||
     fail "Human use change is $now, not ${CHANGE:-given}. Run check again and confirm the sample state"
 }
@@ -149,19 +155,20 @@ case "$ACTION" in
     ;;
   check)
     [[ "$KIND" == simulator ]] && exit 0
-    NOW="$(queue_change)"
+    GRANT="$(queue_grant)"
     check
-    print "Human use change $NOW"
+    print "Human use change ${GRANT##* }"
     ;;
   run)
     [[ -n "$TEST" ]] || usage
     RUNS=("$OUT"/Build/Products/*.xctestrun(N))
     (( $#RUNS == 1 )) || fail "Build the runner first"
     if [[ "$KIND" == phone ]]; then
-      check_change
+      check_grant
       check
       check_replacement
-      check_change
+      # The same grant right before the iPhone is used, not just the same change number.
+      [[ "$(queue_grant)" == "$GRANT" ]] || fail "The queue changed during the checks. Start over with check"
       rm -f "$OUT/session"
     fi
     # The full log and result bundle can name things on the phone, so they never leave this folder.
@@ -182,7 +189,9 @@ case "$ACTION" in
       print "TEST FAILED, xcodebuild exit $STATUS"
       exit 1
     fi
-    if [[ "$KIND" == phone ]]; then session "$(ichido_pid)" > "$OUT/session"; fi
+    if [[ "$KIND" == phone && -n "${HC_TERMINAL_ID:-}" ]]; then
+      session "$(ichido_pid)" > "$OUT/session"
+    fi
     print "PASSED"
     ;;
   *) usage ;;
