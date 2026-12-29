@@ -1,0 +1,147 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXFileReference section */
+		D0230000000000000000000A /* IchidoDeviceUI.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = IchidoDeviceUI.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D0230000000000000000000B /* DeviceUI.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = DeviceUI.xctestplan; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		D02300000000000000000003 /* Tests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Tests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXGroup section */
+		D02300000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				D0230000000000000000000B /* DeviceUI.xctestplan */,
+				D02300000000000000000003 /* Tests */,
+				D02300000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D02300000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D0230000000000000000000A /* IchidoDeviceUI.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D02300000000000000000005 /* IchidoDeviceUI */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D02300000000000000000008 /* Build configuration list for PBXNativeTarget "IchidoDeviceUI" */;
+			buildPhases = (
+				D02300000000000000000006 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				D02300000000000000000003 /* Tests */,
+			);
+			name = IchidoDeviceUI;
+			productName = IchidoDeviceUI;
+			productReference = D0230000000000000000000A /* IchidoDeviceUI.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D02300000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2730;
+			};
+			buildConfigurationList = D02300000000000000000007 /* Build configuration list for PBXProject "IchidoDeviceUI" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = D02300000000000000000002;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D02300000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D02300000000000000000005 /* IchidoDeviceUI */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D02300000000000000000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		D0230000000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		D0230000000000000000000D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 88HMB5SB4X;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.gowtham1729.ichido-device-ui";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		D02300000000000000000007 /* Build configuration list for PBXProject "IchidoDeviceUI" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0230000000000000000000C /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D02300000000000000000008 /* Build configuration list for PBXNativeTarget "IchidoDeviceUI" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0230000000000000000000D /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = D02300000000000000000001 /* Project object */;
+}

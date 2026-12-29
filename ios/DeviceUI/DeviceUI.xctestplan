@@ -1,0 +1,33 @@
+{
+  "configurations" : [
+    {
+      "id" : "D0230000-0000-4000-8000-000000000001",
+      "name" : "No captures, no retries",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "diagnosticCollectionPolicy" : "Never",
+    "maximumTestExecutionTimeAllowance" : 180,
+    "preferredScreenCaptureFormat" : "screenshots",
+    "systemAttachmentLifetime" : "keepNever",
+    "testExecutionOrdering" : "lexical",
+    "testRepetitionMode" : "none",
+    "testTimeoutsEnabled" : true,
+    "uiTestingScreenshotsLifetime" : "keepNever",
+    "userAttachmentLifetime" : "keepNever"
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "target" : {
+        "containerPath" : "container:IchidoDeviceUI.xcodeproj",
+        "identifier" : "D02300000000000000000005",
+        "name" : "IchidoDeviceUI"
+      }
+    }
+  ],
+  "version" : 1
+}
