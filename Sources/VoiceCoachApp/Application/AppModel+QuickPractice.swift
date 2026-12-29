@@ -41,7 +41,10 @@ extension AppModel {
 
   func discardMenuBarReference() {
     guard hasMenuBarReference else { return }
+    let staged = mimicDraft?.url
     cancelMimicPreparation()
+    // On iPhone, cancelling alone keeps a clip that can be used.
+    if let staged { removeStagedClip(at: staged) }
     returnFromCreateSheet()
   }
 
