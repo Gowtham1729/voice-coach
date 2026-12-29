@@ -109,7 +109,8 @@ export function waiting(groups, address) {
     let why = who && "held by " + who;
     if (!g.open || g.capacity == null) why = "queue paused";
     if (g.human?.on) why = who ? "held by " + who + ", then you" : "you have it";
-    rows.push([labels[g.kind] + " #" + r.place + " in line", why, age(r.wait_seconds)].filter(Boolean).join(" · "));
+    const what = { sim:"a simulator", iphone:"the iPhone", cloud:"a cloud run", path:"a build folder" }[g.kind];
+    rows.push({ short:"Waiting for " + what + " · " + age(r.wait_seconds), text:[labels[g.kind] + " #" + r.place + " in line", why, age(r.wait_seconds)].filter(Boolean).join(" · ") });
   }
   return rows;
 }
@@ -136,11 +137,10 @@ export function brief({ agent, terminal, branch, groups, pulls, branches, root, 
   const queued = waiting(groups, agent.address);
   const blocked = agent.status === "blocked";
   const rows = [];
-  const add = (label, text, tone = "text") => { if (text) rows.push({ label, text, tone }); };
+  // `short` is the line shown before a task is opened.
+  const add = (label, text, tone = "text", short = label + ": " + text) => { if (text) rows.push({ label, text, tone, short }); };
 
-  if (ask) add("Decide", ask + (old ? " · asked " + age(now / 1000 - at) + " ago" : ""), "ask");
-  else if (blocked) add("Decide", message || "Open the task to answer", "ask");
-  for (const text of queued) add("Waiting", text, "busy");
+  for (const w of queued) add("Waiting", w.text, "busy", w.short);
   add("Waiting", field("wait"), "busy");
   add("Tests", field("checks"));
   const pr = pull(pulls?.list || [], [note, next, field("link")].join(" "), branch);
@@ -152,9 +152,10 @@ export function brief({ agent, terminal, branch, groups, pulls, branches, root, 
     let moved = "";
     if (cited && !pr.headRefOid.startsWith(cited)) moved = " · note was for " + cited.slice(0,7);
     else if (local && local !== pr.headRefOid) moved = " · local branch is at " + local.slice(0,7);
-    add("CI", ci.text + moved, ci.tone);
+    add("CI", ci.text + moved, ci.tone, "CI failed on PR #" + pr.number);
   }
   add("Next", next, "next");
+  if (committed) add("Commit", commit.sha.slice(0,7));
   if (committed && note) add("Earlier", note, "muted");
   if (live && (!note || old)) add("Now", live, "muted");
 
@@ -164,7 +165,7 @@ export function brief({ agent, terminal, branch, groups, pulls, branches, root, 
   const file = localEvidence(given, root) || localEvidence(mentioned, root);
   const links = [];
   const link = (to, name, time) =>
-    links.push({ ...to, label:name + (time > 0 ? " · " + age(now / 1000 - time) : "") });
+    links.push({ ...to, name, label:name + (time > 0 ? " · " + age(now / 1000 - time) : "") });
   if (file) link({ path:file.path }, file.label, at);
   else if (custom) link({ url:custom }, custom.match(/\/pull\/(\d+)$/) ? "PR #" + custom.split("/").at(-1) : "Evidence", at);
   const page = ci?.url || evidence(pr?.url);
@@ -177,7 +178,10 @@ export function brief({ agent, terminal, branch, groups, pulls, branches, root, 
   return {
     ...title(agent),
     state: blocked ? "blocked" : queued.length ? "queued" : agent.status,
-    headline: committed ? "Committed " + commit.sha.slice(0,7) + " · " + clean(commit.subject) : note,
+    ask: ask || (blocked ? message || "Waiting for your answer" : ""),
+    asked: ask ? at : (agent.since || 0) / 1000 || null,
+    headline: committed ? clean(commit.subject).replace(/^GOW-\d+[\s:·-]*/, "") : note,
+    time: committed ? commit.time : note && at,
     stamp,
     rows,
     links

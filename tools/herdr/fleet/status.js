@@ -83,13 +83,13 @@ export function slots(snapshot) {
     const folder = r => g.kind === "path" ? String(r.path || "").split("/").filter(Boolean).pop() : "";
     function add(title, row) {
       if (g.human?.on) {
-        rows.push({ title, state:row ? "Finishing" : "You have it", yours:!row, phone:true, row, extra });
+        rows.push({ kind:g.kind, title, state:row ? "Finishing" : "You have it", yours:!row, row, extra });
         return;
       }
       const state = row ? (paused ? "Held · paused" : "In use") :
         g.capacity == null ? "Unconfigured" : paused ? "Paused" : g.queue.length ? "Pending" :
         g.kind === "path" ? "No holds" : "Available";
-      rows.push({ title, state, paused, phone:g.kind === "iphone", row, extra: row ? folder(row) || extra : extra });
+      rows.push({ kind:g.kind, title, state, paused, row, extra: row ? folder(row) || extra : extra });
     }
     if (g.kind === "sim") {
       for (let n = 1; n <= g.capacity; n++) {
@@ -103,9 +103,26 @@ export function slots(snapshot) {
       for (const r of g.holders) add(name, r);
     }
     for (const row of g.queue) {
-      rows.push({title:name + " · #" + row.place, state:paused ? "Paused" : "Waiting",
+      rows.push({kind:g.kind, title:name + " · #" + row.place, state:paused ? "Paused" : "Waiting",
         row, paused, waiting:true, extra:folder(row)});
     }
   }
   return rows;
+}
+
+// Everything except the iPhone, one line each. Build folders have no fixed number.
+export function machines(devices) {
+  const names = { sim:"Simulators", cloud:"Cloud runs", path:"Build folders" };
+  return Object.entries(names).map(([kind, name]) => {
+    const rows = devices.filter(d => d.kind === kind), places = rows.filter(d => !d.waiting);
+    const used = places.filter(d => d.row).length, waiting = rows.length - places.length;
+    const total = kind === "sim" ? used + " of " + places.length : used;
+    const text = [used ? total + " in use" : ""];
+    if (places.some(d => d.state === "Unconfigured")) text.push("Not set up");
+    else if (places.some(d => d.paused)) text.push("Paused");
+    else if (!used && !waiting) text.push("Free");
+    if (waiting) text.push(waiting + " waiting");
+    const problems = rows.filter(d => d.row && issue(d.row)).map(d => d.row.ticket + ": " + issue(d.row));
+    return { name, text:text.filter(Boolean).join(" · "), problems };
+  });
 }

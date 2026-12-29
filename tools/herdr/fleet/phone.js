@@ -47,11 +47,10 @@ export function phoneSwitch({ write, read, send }) {
       if (request.busy(now)) return { text:want ? "Asking…" : "Returning…" };
       // Goes away if the change turns out to have worked, or after a minute.
       if (failed === !human.on && now - at < 60000) return { text, bad:true };
-      if (human.state === "off") return {};
       if (human.state === "ready") return { text:"Agents wait until you turn this off" };
-      const who = human.holder.ticket + " · " + human.holder.terminal;
-      if (unsent === human.changes) return { text:who + " may not have seen your request", bad:true };
-      return { text:"Not free yet. " + who + " is finishing" };
+      if (human.state === "finishing" && unsent === human.changes)
+        return { text:human.holder.ticket + " may not have seen your request", bad:true };
+      return {};
     }
   };
 }
