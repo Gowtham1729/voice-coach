@@ -14,16 +14,20 @@ final class PartPlayer: NSObject {
   private let file: AVAudioFile
   private let end: Double
   private var position: Double
+  /// Silence before the part. A lost output or Stop during it cancels the part too.
+  private var silence: Double
   /// Tells the end of what plays now from the end of something that was stopped.
   private var run = 0
 
-  init(url: URL, from start: Double, to end: Double, engine: AVAudioEngine = AVAudioEngine())
-    throws
-  {
+  init(
+    url: URL, from start: Double, to end: Double, after silence: Double = 0,
+    engine: AVAudioEngine = AVAudioEngine()
+  ) throws {
     file = try AVAudioFile(forReading: url)
     self.engine = engine
     self.end = min(end, Double(file.length) / file.processingFormat.sampleRate)
     position = start
+    self.silence = silence
     super.init()
     engine.attach(node)
     engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
@@ -41,7 +45,7 @@ final class PartPlayer: NSObject {
     guard isPlaying, let now = node.lastRenderTime, now.isSampleTimeValid || now.isHostTimeValid,
       let played = node.playerTime(forNodeTime: now), played.isSampleTimeValid
     else { return position }
-    return min(end, position + max(0, Double(played.sampleTime) / played.sampleRate))
+    return min(end, position + max(0, Double(played.sampleTime) / played.sampleRate - silence))
   }
 
   func play() throws {
@@ -51,6 +55,12 @@ final class PartPlayer: NSObject {
     guard first >= 0, last > first else { throw RecorderError.couldNotPlay }
     run += 1
     let run = run
+    if silence > 0 {
+      guard let quiet = Self.quiet(silence, format: file.processingFormat) else {
+        throw RecorderError.couldNotPlay
+      }
+      node.scheduleBuffer(quiet)
+    }
     node.scheduleSegment(
       file, startingFrame: first, frameCount: AVAudioFrameCount(last - first), at: nil,
       completionCallbackType: .dataPlayedBack
@@ -64,6 +74,7 @@ final class PartPlayer: NSObject {
 
   func stop() {
     position = currentTime
+    silence = 0
     isPlaying = false
     run += 1
     node.stop()
@@ -75,6 +86,16 @@ final class PartPlayer: NSObject {
     stop()
     position = time
     if wasPlaying { try play() }
+  }
+
+  private static func quiet(_ seconds: Double, format: AVAudioFormat) -> AVAudioPCMBuffer? {
+    let count = AVAudioFrameCount((seconds * format.sampleRate).rounded())
+    guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) else { return nil }
+    buffer.frameLength = count
+    for part in UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList) {
+      if let data = part.mData { memset(data, 0, Int(part.mDataByteSize)) }
+    }
+    return buffer
   }
 
   private func ended(_ run: Int) {

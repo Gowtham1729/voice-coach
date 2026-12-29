@@ -2,8 +2,8 @@ import SwiftUI
 import VoiceCoachCore
 import VoiceCoachSession
 
-/// What can be done with the reference and with the whole practice. Each recording has its own
-/// menu in its details.
+/// What can be done with the reference and with the whole practice. A recording has its own menu
+/// where it is opened.
 struct PracticeMenu: View {
   @Environment(AppState.self) private var app
   @EnvironmentObject private var model: AppModel
@@ -18,10 +18,9 @@ struct PracticeMenu: View {
     Menu("More", systemImage: "ellipsis") {
       if let reference = session.mimicReference {
         Section("Reference") {
-          let clip = SoundClip(reference: reference)
           Menu("Speed", systemImage: "gauge.with.dots.needle.50percent") { SpeedPicker() }
-          Button("Full player", systemImage: "waveform") { app.openPlayback(clip) }
-            .disabled(!clip.isAvailable)
+          Button("Full player", systemImage: "waveform") { app.path.append(.referencePlayer) }
+            .disabled(!SoundClip(reference: reference).isAvailable)
           if !session.hidesWords {
             Button("Transcript", systemImage: "text.alignleft") {
               app.path.append(.referenceTranscript)
@@ -30,6 +29,14 @@ struct PracticeMenu: View {
         }
       }
       Section("Practice") {
+        let usable = session.takes.reversed().filter(app.canUseAsReference)
+        if !usable.isEmpty {
+          Menu("Use as reference…", systemImage: "quote.bubble") {
+            ForEach(usable) { take in
+              Button(session.name(of: take.id)) { app.useAsReference(take) }
+            }
+          }
+        }
         if session.hidesWords {
           Button("Show words", systemImage: "eye") { app.setHidesWords(false) }
         } else {

@@ -77,7 +77,7 @@ enum InsightPicker {
     guard style(of: take, in: session) == PracticeStart.direct.style else { return nil }
     let comparison = MimicComparison.compare(reference: reference, attempt: take)
     guard comparison.correspondenceReliable else { return nil }
-    if !skipsCheck, let check = comparison.heardDifferently.first(where: isReplayable) {
+    if !skipsCheck, let check = comparison.heardDifferently.first(where: \.isReplayable) {
       return .check(check)
     }
     if skipsSuggestion { return nil }
@@ -87,13 +87,6 @@ enum InsightPicker {
 
   private static func style(of take: PracticeSession, in session: CoachingSession) -> MimicStyle {
     session.mimicAttemptStyles?[take.id] ?? session.mimicStyle ?? .listenAndRepeat
-  }
-
-  /// The two readings are only worth comparing when both can be played.
-  private static func isReplayable(_ difference: MimicHeardDifference) -> Bool {
-    [difference.reference, difference.attempt].allSatisfy {
-      $0.end - $0.start >= 0.08 && CoachingPlanner.isConfidenceAcceptable($0)
-    }
   }
 
   private static func plain(_ take: PracticeSession) -> PracticeInsight? {
@@ -203,6 +196,15 @@ enum InsightPicker {
     case (.pitch, false): return "Lower pitch on “\(word)”"
     case (_, true): return "More emphasis on “\(word)”"
     case (_, false): return "Less emphasis on “\(word)”"
+    }
+  }
+}
+
+extension MimicHeardDifference {
+  /// The two readings are only worth comparing when both can be played.
+  var isReplayable: Bool {
+    [reference, attempt].allSatisfy {
+      $0.end - $0.start >= 0.08 && CoachingPlanner.isConfidenceAcceptable($0)
     }
   }
 }

@@ -27,10 +27,17 @@ struct PlayButton: View {
 /// The face of every round play button.
 struct PlayCircle: View {
   let isPlaying: Bool
+  /// While a word plays, the button can only stop it.
+  var stops = false
   var size: CGFloat = 44
 
+  private var symbol: String {
+    guard isPlaying else { return "play.fill" }
+    return stops ? "stop.fill" : "pause.fill"
+  }
+
   var body: some View {
-    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+    Image(systemName: symbol)
       .font(.system(size: size * 16 / 44, weight: .semibold))
       .foregroundStyle(isPlaying ? .white : Studio.accent)
       .frame(width: size, height: size)
@@ -39,7 +46,7 @@ struct PlayCircle: View {
   }
 }
 
-/// One voice of a recording's details: play, name, length and a waveform to seek in.
+/// One clip: play, name, length and a waveform to seek in.
 struct TrackRow: View {
   @Environment(AppState.self) private var app
   let clip: SoundClip
@@ -70,44 +77,24 @@ extension SoundPlayer {
   }
 }
 
-/// Use the same space for elapsed time and duration so the seek target never moves.
-struct ClipTime: View {
-  @Environment(AppState.self) private var app
-  let clip: SoundClip
-
-  var body: some View {
-    let isActive = app.player.isActive(clip)
-    Text(Phone.clock(clip.duration))
-      .hidden()
-      .overlay(alignment: .leading) {
-        Text(Phone.clock(isActive ? app.player.time : clip.duration))
-      }
-      .font(.subheadline.monospacedDigit())
-      .foregroundStyle(Studio.secondary)
-      .lineLimit(1)
-      .accessibilityElement(children: .ignore)
-      // Read when asked, never while a short clip plays.
-      .accessibilityLabel(
-        isActive
-          ? "\(Phone.spoken(app.player.time)) of \(Phone.spoken(clip.duration))"
-          : "Length \(Phone.spoken(clip.duration))")
-  }
-}
-
 struct SeekableWave: View {
   @Environment(AppState.self) private var app
   let clip: SoundClip
   var height: CGFloat = 28
+  /// Moves the player by default.
+  var onSeek: ((Double) -> Void)?
 
-  private func seek(_ seconds: Double) { app.player.seek(clip, to: seconds) }
+  private func seek(_ seconds: Double) {
+    if let onSeek { onSeek(seconds) } else { app.player.seek(clip, to: seconds) }
+  }
 
   var body: some View {
-    let isActive = app.player.isActive(clip)
-    let time = isActive ? app.player.time : 0
+    let position = app.player.position(in: clip)
+    let time = position ?? 0
     WaveBars(
       levels: app.levels(clip.id),
       color: clip.isReference ? Phone.reference : Studio.accent,
-      progress: isActive && clip.duration > 0 ? time / clip.duration : nil
+      progress: clip.duration > 0 ? position.map { $0 / clip.duration } : nil
     )
     .frame(height: height)
     // Easier to touch than it looks.
@@ -157,26 +144,5 @@ struct SpeedPicker: View {
 
   static func name(_ speed: Float) -> String {
     "\(speed.formatted(.number.precision(.fractionLength(0...2))))×"
-  }
-}
-
-/// Plays one part of a clip, or the same word in two of them. The same button stops them.
-struct SequenceButton: View {
-  @Environment(AppState.self) private var app
-  let title: String
-  /// Names what will be heard, in order.
-  var spokenTitle: String?
-  let id: String
-  let items: [SoundItem]
-  var onStart: (() -> Void)?
-
-  var body: some View {
-    let isPlaying = app.player.isPlaying(label: id)
-    TextButton(title: isPlaying ? "Stop" : title, symbol: isPlaying ? "stop.fill" : "ear") {
-      if !isPlaying { onStart?() }
-      app.player.toggle(items, label: id)
-    }
-    .accessibilityLabel(isPlaying ? "Stop playback" : spokenTitle ?? title)
-    .disabled(!items.allSatisfy { $0.clip.isAvailable })
   }
 }

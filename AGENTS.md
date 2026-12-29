@@ -24,7 +24,7 @@ Read `docs/brand/messaging.md`, especially **On iPhone**, before changing copy. 
 On iPhone, each saved take is a **Recording**, named by its number. **Record** starts the mic and **App audio** records another app. Their VoiceOver labels are “Record voice” and “Record app audio”, and what each turns on is in its hint. Add no helper text under a button that repeats a label or an obvious control. Keep errors and safety notes. Keep **Reference**, **Compare**, **Transcript** and **Words**. The reference and a recording play separately. Only a button that names a word, such as **Compare “Friday”**, plays two versions, and only of that word.
 
 - Library anchors one navigation stack. `RootView` follows `AppState.path`. Use sheets only for picking or sharing. No tabs. Imports, filters and Settings live in Library’s one **More** menu.
-- Practice lists its recordings newest first. The screens of a recording carry its ID in `Route`, so Compare, playback and Back never drift to another one. There is no selected take on screen.
+- Practice lists its recordings newest first. The screens of a recording carry its ID in `Route`, so playback and Back never drift to another one. Its details hold the words, **Pitch**, **Timing** and **Emphasis** on one page above one player. `RecordingListening` keeps the voice, word and view for them and Measurements. The words on screen always belong to the voice that is selected. There is no selected take on screen.
 - Read the open practice through `AppState`, which forwards changes from `AppModel`. Views request actions. They never write files, launch transcription or own audio objects.
 - Use `Style/PhoneStyle.swift` and the asset catalog. Reserve Liquid Glass for system controls. Honor Reduce Motion and Reduce Transparency.
 - `InsightPicker` selects at most one insight. Show none when evidence is weak. HNR and CPP are coaching signals. Never diagnose, claim diaphragm proof, grade accents or certify fluency.
@@ -37,7 +37,7 @@ Share one item from one take at a time. When a practice hides words, omit **Repo
 
 ## Audio and saving
 
-- Only `SoundPlayer` plays audio. Only `TakeRecorder` records and saves takes. **Record** always records without playback. Allowing the microphone, opening a screen, coming back to the app or the second half of a double tap never starts it. Keep decoding the older start modes, which only the Mac app still offers.
+- Only `SoundPlayer` plays audio. A word or a pair plays through `preview`, which leaves the full clip paused at its own place. `WordExcerpt` keeps a word from reaching into the next one. Only `TakeRecorder` records and saves takes. **Record** always records without playback. Allowing the microphone, opening a screen, coming back to the app or the second half of a double tap never starts it. Keep decoding the older start modes, which only the Mac app still offers.
 - Capture 48 kHz mono PCM. Discard below 0.6 seconds and stop at 90 seconds. Before analysis, trim recorded speech with `SilentEdges`, keeping 0.25 seconds on each side. Never trim imports automatically.
 - Write to `Drafts/` first. Work on a copy. Keep recoverable drafts across failed saves and app exits. Remove the draft after the library commits, explicit discard or rejection.
 - If a call, headset disconnect or backgrounding interrupts recording, save usable audio as a partial take. Leave the selected take unchanged.

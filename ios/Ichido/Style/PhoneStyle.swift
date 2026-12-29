@@ -22,6 +22,14 @@ enum Phone {
   static let warning = Color("WarningText")
   /// The reference in waveforms and charts: neutral, so it never reads as another take.
   static let reference = Color.primary.opacity(0.62)
+  /// The same gray without anything showing through, for a dot on a line.
+  static let solidReference = Color("ReferenceMark")
+
+  /// "+2" or "−1", with a real minus so both signs are as wide.
+  static func whole(_ value: Double) -> String {
+    Int(value.rounded()).formatted(.number.sign(strategy: .always(includingZero: false)))
+      .replacingOccurrences(of: "-", with: "−")
+  }
 
   /// "+1.2", "-0.4" or a plain "0.0".
   static func signed(_ value: Double) -> String {

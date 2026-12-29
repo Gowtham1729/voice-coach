@@ -3,55 +3,47 @@ import VoiceCoachCore
 
 /// Pitch, loudness and spectrum of one recording. Dragging reads values and never plays.
 struct TakePlots: View {
+  @Bindable var listening: RecordingListening
   let recording: PracticeSession
-  @Binding var plot: AnalysisPlot
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Picker("Chart", selection: $plot) {
+      Picker("Chart", selection: $listening.plot) {
         ForEach(AnalysisPlot.allCases) { Text($0.rawValue).tag($0) }
       }
       .pickerStyle(.segmented)
-      TrackingPlot(recording: recording, data: TakePlotData(recording, plot: plot))
+      TrackingPlot(
+        listening: listening, recording: recording,
+        data: TakePlotData(recording, plot: listening.plot))
     }
   }
 }
 
 /// Clock updates redraw the cursor, without rebuilding the underlying signal on each tick.
 private struct TrackingPlot: View {
-  @Environment(AppState.self) private var app
+  let listening: RecordingListening
   let recording: PracticeSession
   let data: TakePlotData
-  @State private var cursor: Double?
-
-  private func seek(_ seconds: Double) {
-    cursor = seconds
-    if let clip = app.clip(recording.id) { app.player.seek(clip, to: seconds) }
-  }
 
   var body: some View {
-    let player = app.player
-    let active = player.current?.clip.id == recording.id && player.current?.range == nil
-    let title = data.title(of: app.clip(recording.id)?.name ?? "Recording")
+    let time = listening.recordingTime
+    let title = data.title(of: listening.clip(.recording)?.name ?? "Recording")
     VStack(alignment: .leading, spacing: 12) {
       Text(title).font(.subheadline).foregroundStyle(Studio.secondary)
-      TakePlot(recording: recording, data: data, cursor: cursor, onDrag: seek)
+      TakePlot(recording: recording, data: data, cursor: time, onDrag: listening.seekRecording)
         .frame(height: 200)
         .accessibilityElement()
         .accessibilityLabel(title)
-        .accessibilityValue(cursor.map(data.reading) ?? data.summary)
+        .accessibilityValue(time.map(data.reading) ?? data.summary)
         .accessibilityAdjustableAction { direction in
           let step = max(0.1, data.duration / 20)
-          let now = cursor ?? 0
-          seek(max(0, min(data.duration, now + (direction == .increment ? step : -step))))
+          let next = (time ?? 0) + (direction == .increment ? step : -step)
+          listening.seekRecording(to: max(0, min(data.duration, next)))
         }
-      if let cursor, data.plot != .spectrum {
-        Text(data.reading(at: cursor)).font(.subheadline).monospacedDigit()
+      if let time {
+        Text(data.reading(at: time)).font(.subheadline).monospacedDigit()
           .foregroundStyle(Studio.secondary).accessibilityHidden(true)
       }
-    }
-    .onChange(of: active ? player.time : nil, initial: true) { _, time in
-      if let time { cursor = time }
     }
   }
 }

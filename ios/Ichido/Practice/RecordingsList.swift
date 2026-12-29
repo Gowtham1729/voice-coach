@@ -2,8 +2,8 @@ import SwiftUI
 import VoiceCoachCore
 import VoiceCoachSession
 
-/// Every recording of a practice, newest first. The round button previews one here, Compare puts it
-/// next to the reference, and the rest of the row opens its details.
+/// Every recording of a practice, newest first. The round button previews one here, and the rest of
+/// the row opens it. Holding a row offers a new practice from it.
 struct RecordingsList: View {
   /// Free speech and a new line have no practice until their first recording is saved.
   let session: CoachingSession?
@@ -37,7 +37,6 @@ struct RecordingsList: View {
 
 private struct RecordingRow: View {
   @Environment(AppState.self) private var app
-  @Environment(\.dynamicTypeSize) private var size
   let take: PracticeSession
   let session: CoachingSession
 
@@ -46,9 +45,8 @@ private struct RecordingRow: View {
     let isActive = app.player.isActive(clip)
     HStack(spacing: 12) {
       PlayButton(clip: clip).disabled(!clip.isAvailable)
-      // The same for every row, whatever its date, so Compare stays in one column.
-      layout {
-        Button(action: openDetails) {
+      Button(action: openDetails) {
+        HStack(spacing: 8) {
           VStack(alignment: .leading, spacing: 3) {
             Text(clip.name).fontWeight(.medium).foregroundStyle(Studio.ink)
             Text(app.player.progressText(clip) ?? detail(clip))
@@ -60,30 +58,23 @@ private struct RecordingRow: View {
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .multilineTextAlignment(.leading)
-          .padding(.vertical, 10)
-          .frame(minHeight: 66)
-          .contentShape(Rectangle())
+          Chevron()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(clip.name) details")
-        .accessibilityValue(detail(clip))
-        if session.mimicReference != nil { CompareButton(id: take.id, isCompact: true) }
-      }
-      // The arrow opens the details too. VoiceOver already has a button for that.
-      Button(action: openDetails) {
-        Chevron().frame(minHeight: 66).contentShape(Rectangle())
+        .padding(.vertical, 10)
+        .frame(minHeight: 66)
+        .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityHidden(true)
+      .accessibilityLabel("\(clip.name) details")
+      .accessibilityValue(detail(clip))
+      .contextMenu {
+        if app.canUseAsReference(take) {
+          Button("Use as reference…", systemImage: "quote.bubble") { app.useAsReference(take) }
+        }
+      }
     }
     .padding(.leading, 8)
     .padding(.trailing, 14)
-  }
-
-  private var layout: AnyLayout {
-    size.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-      : AnyLayout(HStackLayout(spacing: 8))
   }
 
   private func openDetails() { app.path.append(.details(take.id)) }

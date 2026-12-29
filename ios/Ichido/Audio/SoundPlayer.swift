@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import VoiceCoachCore
+import VoiceCoachSession
 
 /// One recording a person can hear: the reference, a take, a source clip or an unsaved draft.
 struct SoundClip: Equatable, Hashable {
@@ -24,8 +26,17 @@ struct SoundItem: Equatable {
   var start: Double { range?.lowerBound ?? 0 }
   var end: Double { range?.upperBound ?? clip.duration }
 
-  /// A word with a little room around it, so its first and last sounds are heard.
-  static func word(_ range: ClosedRange<Double>, in clip: SoundClip) -> SoundItem {
+  /// One word and nothing of the words around it.
+  static func word(
+    _ range: ClosedRange<Double>, in clip: SoundClip, of recording: PracticeSession
+  ) -> SoundItem {
+    let excerpt = WordExcerpt.range(
+      of: range, words: recording.transcription?.words ?? [], result: recording.result)
+    return SoundItem(clip: clip, range: excerpt)
+  }
+
+  /// A longer part with a little room around it, so its first and last sounds are heard.
+  static func part(_ range: ClosedRange<Double>, in clip: SoundClip) -> SoundItem {
     let start = max(0, range.lowerBound - 0.15)
     let end = min(clip.duration, range.upperBound + 0.15)
     return SoundItem(clip: clip, range: start...max(start, end))
@@ -38,6 +49,8 @@ struct SoundItem: Equatable {
 @Observable
 final class SoundPlayer {
   nonisolated static let endTolerance = 0.03
+  /// Keeps two voices apart when they play in turn.
+  nonisolated static let gap = 0.2
 
   /// What is playing or paused. Nil at rest.
   private(set) var items: [SoundItem] = []
@@ -46,11 +59,15 @@ final class SoundPlayer {
   private(set) var time: Double = 0
   /// Which button started this. Lets that button show Stop.
   private(set) var label: String?
+  /// The full clip a preview interrupted, at its own time.
+  private var interrupted: (clip: SoundClip, time: Double)?
   var playbackError: String?
   var referenceRate: Float = 1 {
     didSet { if usesReferenceRate { output.playbackRate = referenceRate } }
   }
 
+  /// Leaves a full clip open at its end, ready to replay, instead of closing it.
+  @ObservationIgnored var restsAtEnd = false
   /// True while a recording is being prepared, so the audio session stays open for it.
   @ObservationIgnored var keepsSession = false
   @ObservationIgnored private let output: any AudioRecording
@@ -76,6 +93,20 @@ final class SoundPlayer {
   func isPlaying(label: String) -> Bool { isPlaying && self.label == label }
   func time(in clip: SoundClip) -> Double { isActive(clip) ? time : 0 }
 
+  /// The full clip that is open, also while a preview plays over it.
+  var openClip: SoundClip? {
+    if let interrupted { return interrupted.clip }
+    return current?.range == nil && label == nil ? current?.clip : nil
+  }
+
+  /// Where a full clip is, which a preview never changes. Nil when it isn't open.
+  func position(in clip: SoundClip) -> Double? {
+    guard openClip?.id == clip.id else { return nil }
+    return interrupted?.time ?? time
+  }
+
+  var isPreviewing: Bool { isPlaying && label != nil }
+
   private var usesReferenceRate: Bool {
     guard items.count == 1, let current else { return false }
     return current.clip.isReference && current.range == nil && label == nil
@@ -97,9 +128,19 @@ final class SoundPlayer {
     start(items, label: label)
   }
 
-  /// A button for a labeled part or pair: starts it, or stops it while it plays.
-  func toggle(_ items: [SoundItem], label: String) {
-    if isPlaying(label: label) { stop() } else { start(items, label: label) }
+  /// Plays a word, or the same word in two clips, or stops it. The full clip that was open waits
+  /// where it was and never starts again by itself.
+  func preview(_ items: [SoundItem], label: String) {
+    guard !isPlaying(label: label) else { return endPreview() }
+    pause()
+    let place = openClip.flatMap { clip in position(in: clip).map { (clip, $0) } }
+    start(items, label: label, over: place)
+  }
+
+  /// Silences a preview and everything queued behind it.
+  func endPreview() {
+    guard label != nil else { return }
+    close()
   }
 
   /// Play, pause or resume one labeled part. A part with another range starts at its beginning.
@@ -164,11 +205,6 @@ final class SoundPlayer {
     if time >= current.end - Self.endTolerance { finish() } else { begin(current, at: time) }
   }
 
-  /// Opens a clip at rest, or leaves it alone when it is already the active one.
-  func open(_ clip: SoundClip) {
-    if !isActive(clip) { seek(clip, to: 0) }
-  }
-
   /// Moves to the same word in the other recording. It keeps playing or stays paused, and a
   /// running pair ends.
   func switchTo(_ clip: SoundClip, at target: Double) {
@@ -180,22 +216,25 @@ final class SoundPlayer {
 
   // MARK: - Sequence
 
-  private func start(_ items: [SoundItem], label: String? = nil) {
+  private func start(
+    _ items: [SoundItem], label: String? = nil, over place: (SoundClip, Double)? = nil
+  ) {
     stop()
     guard let first = items.first else { return }
+    interrupted = place
     self.items = items
     self.label = label
     index = 0
     begin(first, at: first.start)
   }
 
-  private func begin(_ item: SoundItem, at start: Double) {
+  private func begin(_ item: SoundItem, at start: Double, after silence: Double = 0) {
     release?.cancel()
     output.playbackVolume = 1
     output.playbackRate = usesReferenceRate ? referenceRate : 1
     do {
       if let end = item.range?.upperBound {
-        try output.play(url: item.clip.url, from: start, to: end)
+        try output.play(url: item.clip.url, from: start, to: end, after: silence)
       } else {
         try output.play(url: item.clip.url, from: start)
       }
@@ -204,7 +243,7 @@ final class SoundPlayer {
       startTimer()
     } catch {
       playbackError = "\(item.clip.name) couldn’t be played. The audio may be unavailable."
-      finish()
+      close()
     }
   }
 
@@ -212,10 +251,19 @@ final class SoundPlayer {
     guard isPlaying else { return }
     if let next {
       index += 1
-      begin(next, at: next.start)
+      begin(next, at: next.start, after: Self.gap)
     } else {
-      finish()
+      close(at: restsAtEnd ? openClip : nil)
     }
+  }
+
+  /// Ends what plays. A clip that a preview interrupted is open again, paused where it was.
+  private func close(at ended: SoundClip? = nil) {
+    let place = interrupted ?? ended.map { ($0, $0.duration) }
+    finish()
+    guard let place else { return }
+    items = [SoundItem(clip: place.clip)]
+    time = place.time
   }
 
   private func finish() {
@@ -223,6 +271,7 @@ final class SoundPlayer {
     stopTimer()
     isPlaying = false
     isHeld = false
+    interrupted = nil
     items = []
     index = 0
     time = 0
