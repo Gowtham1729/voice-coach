@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import {registerHooks} from "node:module";
 import {strict as assert} from "node:assert";
-import {age, issue, machines, parse, roster, slots, states} from "./fleet/status.js";
+import {age, issue, machines, order, parse, roster, slots, states} from "./fleet/status.js";
 import {source} from "./fleet/poll.js";
 import {plain, tasks} from "./fleet/tasks.js";
 import {brief, checks, clean, evidence, localEvidence, parseBranches, parsePulls, pull} from "./fleet/brief.js";
@@ -211,6 +211,18 @@ test("machines are one line each and never look free when paused or held",()=>{
   assert.equal(text()[0],"Simulators: 1 of 2 in use · Paused");
   assert.deepEqual(machines(slots(read(data)))[0].problems,["GOW-1: Owner left · slot held"]);
 });
+test("each resource says who holds it, then who waits and in what order",()=>{
+  const data = mock(), list = n => machines(slots(read(data)))[n].people.map(p=>[p.label,p.row.terminal,p.time]);
+  assert.deepEqual(list(0),[["Simulator 1","t1","2m"],["Simulator 2","t2","2m"],["Next","t3","waiting 8m"],["2nd","t4","waiting 8m"]]);
+  Object.assign(data.resources[2],{capacity:1,open:true,in_use:1,holders:[row("t5","cloud-1")],queue:[row("t6",null,1)]});
+  assert.deepEqual(list(1),[["Cloud 1","t5","2m"],["Next","t6","waiting 8m"]]);
+  // The queue numbers these 1 to 3, but t9 waits for nobody else's folder.
+  const folder = (t,slot,place,path) => ({...row(t,slot,place),path});
+  Object.assign(data.resources[3],{capacity:1,in_use:2,holders:[folder("t1","path:/w/a/.build",null,"/w/a/.build"),folder("t2","path:/w/b",null,"/w/b")],
+    queue:[folder("t7",null,1,"/w/a/.build"),folder("t8",null,2,"/w/a"),folder("t9",null,3,"/w/b")]});
+  assert.deepEqual(list(2).map(p=>p.slice(0,2)),[["a","t1"],["b","t2"],["Next · a","t7"],["2nd · a","t8"],["Next · b","t9"]]);
+  assert.deepEqual([1,2,3,4,11,12,13,21,112].map(order),["Next","2nd","3rd","4th","11th","12th","13th","21st","112th"]);
+});
 
 // The real view, twice, against a fake Herdr.
 function el() {
@@ -342,6 +354,28 @@ test("a decision leads the page and its button opens the agent that asked",async
   await fleet.render();
   assert.match(world.text.join("\n"),/Nothing needs you/);
 });
+test("a busy simulator and a second phone waiter show on demand and in order",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.now()+1.8e7});
+  const data = mock();
+  Object.assign(data.resources[0],{in_use:1,holders:[{...row("t1","sim-1"),owner:"gone",flags:["quarantined"]}],queue:[row("t2",null,1)]});
+  Object.assign(data.resources[1],{open:true,in_use:1,holders:[row("t3","iphone-1")],queue:[row("t4",null,1),row("t5",null,2)]});
+  const named = (address,tab_name) => ({...agent({address,tab_name}),space:"1"});
+  const answer = world.answer;
+  t.after(()=>{Object.assign(world,{answer,agents:[]});});
+  Object.assign(world,{visible:true,tab:"A",terminals:[],
+    answer:(c,a)=>c === "gh" || c === "git" ? answer(c,a) : {code:0,stdout:JSON.stringify({...data,generated_at:new Date().toISOString()})},
+    agents:[named("t1","Titles · GOW-1"),named("t2","Clip · GOW-2"),named("t3","Ask AI · GOW-3"),named("t4","Audio · GOW-4"),named("t5","Voice · GOW-5")]});
+  const fleet = await openTwo(), shown = async () => {await fleet.render(); return world.text.join("\n");};
+  let text = await shown();
+  assert.match(phoneCard(text),/Ask AI · 2m\nNext: Audio · waiting 8m\n2nd: Voice · waiting 8m\n/);
+  assert.match(text,/Simulators\n1 of 2 in use · 1 waiting\nGOW-1: Owner left · slot held/);
+  assert.doesNotMatch(text,/Simulator 1|Next · Clip/);
+  await fleet.click("task-machines");
+  text = await shown();
+  assert.match(text,/Simulators\n1 of 2 in use · 1 waiting\nSimulator 1 · Titles\n2m\nNext · Clip\nwaiting 8m\nGOW-1: Owner left · slot held/);
+  await fleet.click("task-machines");
+  assert.doesNotMatch(await shown(),/Simulator 1/);
+});
 test("a link that resolves outside the review folders is not opened",async()=>{
   const {openFile} = await import("./fleet/main.js"), path = "/h/Desktop/voice-coach/build/reviews/a.png";
   const answer = world.answer;
@@ -388,7 +422,7 @@ function phoneQueue(holder) {
     }};
   return q;
 }
-const phoneCard = text => text.slice(text.indexOf("iPhone\n")).split("\nSimulators")[0];
+const phoneCard = text => text.slice(text.indexOf("iPhone\n")).split("\nOther resources")[0];
 const held = more => ({...row("t5","iphone-1"),id:19,ticket:"GOW-23",...more});
 let later = 2e7;
 async function withPhone(t, holder, setup={}) {

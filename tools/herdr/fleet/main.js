@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { Switch, h_flex, v_flex } from "gpui-base";
 import { agents, checking, exec, focused, home, notify, panes, run, spaces, terminals, theme, window } from "herdr";
-import { age, issue, machines, parse, roster, slots } from "./status.js";
+import { age, issue, machines, order, parse, roster, slots } from "./status.js";
 import { brief, clean, localEvidence, parseBranches, parsePulls } from "./brief.js";
 import { plain, tasks } from "./tasks.js";
 import { source } from "./poll.js";
@@ -198,8 +198,8 @@ export default class Fleet extends View {
       .child(row().px(16).py(12).child(words).child(track.child(div().size(18).rounded(9).bg("#ffffff"))));
   }
 
-  phoneCard(snapshot, error, devices, names, t, now) {
-    const good = t.ansi2 || t.done, who = r => names.get(r.terminal) || clean(r.ticket,40);
+  phoneCard(snapshot, error, devices, who, t, now) {
+    const good = t.ansi2 || t.done;
     const top = v_flex().gap(4).p(16), box = card(t);
     const state = (text, color) => top.child(row().child(line("iPhone",t.foreground,15).font_semibold().flex_1().min_w(0))
       .child(line(text,color,13).font_semibold().flex_none()));
@@ -216,18 +216,23 @@ export default class Fleet extends View {
       if (issue(d.row)) top.child(prose(issue(d.row),t.blocked,13));
       if (d.paused) top.child(line("Queue paused",t.muted));
     }
-    for (const {row:r} of rest) top.child(line("Next: " + who(r) + " · waiting " + age(r.wait_seconds),t.muted));
+    for (const {row:r} of rest) top.child(line(order(r.place) + ": " + who(r) + " · waiting " + age(r.wait_seconds),t.muted));
     top.child(line(d.extra,t.muted,12));
     box.child(top);
     if (human) box.child(div().h(1).bg(t.border)).child(this.phoneControl(human,t,now));
     return box;
   }
 
-  machineCard(snapshot, devices, t, now) {
-    const box = card(t).p(16).gap(10);
+  machineCard(snapshot, devices, who, t, now) {
+    const open = this.open.has("machines"), box = card(t).p(16).gap(10);
+    const head = row().child(line("Other resources",t.foreground,15).flex_1().min_w(0)).child(this.chevron(open,t));
+    box.child(this.toggle(head.mx(-6).px(6).py(4).my(-4).rounded(6),{key:"machines"},t));
     for (const m of machines(devices)) {
-      box.child(row().child(line(m.name,t.muted).flex_1().min_w(0)).child(line(m.text,t.foreground).flex_none()));
-      for (const text of m.problems) box.child(prose(text,t.blocked,12));
+      const group = v_flex().gap(4).child(row().child(line(m.name,t.muted).flex_1().min_w(0)).child(line(m.text,t.foreground).flex_none()));
+      if (open) for (const p of m.people) group.child(row().pl(10)
+        .child(prose(p.label + " · " + who(p.row),t.muted,12).flex_1().min_w(0)).child(line(p.time,t.muted,12).flex_none()));
+      for (const text of m.problems) group.child(prose(text,t.blocked,12));
+      box.child(group);
     }
     return box.child(this.footer("Updated " + Math.max(0,Math.floor((now-snapshot.time)/1000)) + "s ago",t,now));
   }
@@ -277,9 +282,10 @@ export default class Fleet extends View {
     }
 
     const stale = pulls.error || (old ? "CI is out of date" : "");
-    const phoneBox = this.phoneCard(snapshot,error,devices,names,t,now);
+    const who = r => names.get(r.terminal) || clean(r.ticket,40);
+    const phoneBox = this.phoneCard(snapshot,error,devices,who,t,now);
     const more = v_flex().gap(12);
-    if (!error) more.child(this.machineCard(snapshot,devices,t,now));
+    if (!error) more.child(this.machineCard(snapshot,devices,who,t,now));
     if (stale) more.child(prose(stale,t.working,12).px(16));
     const content = this.width >= 820
       ? h_flex().items_start().gap(36).child(column().child(main)).child(v_flex().w(300).flex_none().gap(12).child(phoneBox).child(more))

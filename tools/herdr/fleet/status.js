@@ -74,13 +74,19 @@ export function parse(result, now) {
   return { time, groups, build, human:phone.human };
 }
 
+// Most build folders are called ".build", so the folder above says which one it is.
+function folderName(path) {
+  const parts = path.split("/").filter(Boolean);
+  return parts.findLast(part => !part.startsWith(".")) || "";
+}
+
 export function slots(snapshot) {
   const rows = [];
   for (const g of snapshot.groups) {
     const name = labels[g.kind];
     const paused = !g.open || g.capacity == null;
     const extra = g.kind === "iphone" ? snapshot.build : "";
-    const folder = r => g.kind === "path" ? String(r.path || "").split("/").filter(Boolean).pop() : "";
+    const folder = r => g.kind === "path" ? folderName(String(r.path || "")) : "";
     function add(title, row) {
       if (g.human?.on) {
         rows.push({ kind:g.kind, title, state:row ? "Finishing" : "You have it", yours:!row, row, extra });
@@ -110,19 +116,48 @@ export function slots(snapshot) {
   return rows;
 }
 
-// Everything except the iPhone, one line each. Build folders have no fixed number.
+const inside = (a, b) => a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
+
+// The queue numbers folder requests across all folders, but only the same folder makes anyone wait.
+function turn(row, waiting) {
+  if (!row.path) return row.place;
+  return 1 + waiting.filter(d => d.row.place < row.place && inside(d.row.path || "", row.path)).length;
+}
+
+export function order(place) {
+  if (place === 1) return "Next";
+  const teen = place % 100 > 10 && place % 100 < 14;
+  return place + ((!teen && { 1:"st", 2:"nd", 3:"rd" }[place % 10]) || "th");
+}
+
+function slotName({ kind, title, extra, row }) {
+  if (kind === "path") return extra;
+  return kind === "cloud" ? String(row.slot).replace("cloud-", "Cloud ") : title;
+}
+
+function people(held, waiting) {
+  const holders = held.map(d => ({ row:d.row, label:slotName(d), time:age(d.row.run_seconds) }));
+  const queue = waiting.map(d => ({
+    row:d.row,
+    label:order(turn(d.row, waiting)) + (d.extra ? " · " + d.extra : ""),
+    time:"waiting " + age(d.row.wait_seconds)
+  }));
+  return [...holders, ...queue];
+}
+
+// Everything except the iPhone: a line each, and who is behind it. Build folders have no fixed number.
 export function machines(devices) {
   const names = { sim:"Simulators", cloud:"Cloud runs", path:"Build folders" };
   return Object.entries(names).map(([kind, name]) => {
     const rows = devices.filter(d => d.kind === kind), places = rows.filter(d => !d.waiting);
-    const used = places.filter(d => d.row).length, waiting = rows.length - places.length;
-    const total = kind === "sim" ? used + " of " + places.length : used;
-    const text = [used ? total + " in use" : ""];
+    const held = places.filter(d => d.row), waiting = rows.filter(d => d.waiting);
+    const total = kind === "sim" ? held.length + " of " + places.length : held.length;
+    const text = [held.length ? total + " in use" : ""];
     if (places.some(d => d.state === "Unconfigured")) text.push("Not set up");
     else if (places.some(d => d.paused)) text.push("Paused");
-    else if (!used && !waiting) text.push(kind === "path" ? "None in use" : "Free");
-    if (waiting) text.push(waiting + " waiting");
+    else if (!held.length && !waiting.length) text.push(kind === "path" ? "None in use" : "Free");
+    if (waiting.length) text.push(waiting.length + " waiting");
     const problems = rows.filter(d => d.row && issue(d.row)).map(d => d.row.ticket + ": " + issue(d.row));
-    return { name, text:text.filter(Boolean).join(" · "), problems };
+    return { name, text:text.filter(Boolean).join(" · "), problems, people:people(held, waiting) };
   });
 }

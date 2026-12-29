@@ -4,7 +4,7 @@ A Herdr tab for the `voice-coach` spaces on Gowtham's Mac. It only reads, apart 
 
 1. **What needs me?** Questions agents have asked, with the latest news and a link.
 2. **What is going on?** One row per task. Agents sharing a ticket are one task, shown with its newest update. A third line appears only when the task is waiting or CI failed. Select a row for the rest.
-3. **Who has the iPhone?** Simulators, cloud runs and build folders get one line each.
+3. **Who has the iPhone?** Anyone waiting is listed in order. **Other resources** gives simulators, cloud runs and build folders one line each, plus any warning. Select it to see who holds each one and who is waiting.
 
 Tasks stay in ticket order, so rows don't move as updates arrive. **Unread replies** means an agent stopped and nobody has opened it since. That isn't proof the work is finished. Idle tasks, and helpers without a ticket, are listed by name under **Also open**.
 
