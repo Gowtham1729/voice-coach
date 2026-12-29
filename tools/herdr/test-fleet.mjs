@@ -166,7 +166,7 @@ function el() {
   let id;
   const e = new Proxy({}, {get:(_,k)=>(...args)=>{
     if (k === "id") id = args[0];
-    if (k === "on_click") world.clicks[id] = args[0];
+    if (k === "on_click" || k === "on_change") world.clicks[id] = args[0];
     if (k === "child" && typeof args[0] === "string") world.text.push(args[0]);
     return e;
   }});
@@ -176,18 +176,18 @@ const world = globalThis.fleetWorld = {calls:[],clicks:{},text:[],agents:[],visi
   panes:[{pane:"pa",mod:"fleet",tab:"A"},{pane:"pb",mod:"fleet",tab:"B"},{pane:"pc",terminal:"t1",tab:"C"}]};
 const fakes = {
   "gpui-kit":"export class View{}; export const div=()=>globalThis.fleetWorld.el();",
-  "gpui-base":"const e=()=>globalThis.fleetWorld.el(); export const h_flex=e, v_flex=e;",
+  "gpui-base":"const e=()=>globalThis.fleetWorld.el(); export const h_flex=e, v_flex=e, Switch={new:id=>e().id(id)};",
   herdr:`const w=globalThis.fleetWorld; export const agents=()=>w.agents, checking=()=>false, focused=()=>({tab:w.tab}),
     home=()=>"/h", notify=()=>{}, panes=()=>w.panes, run=()=>{}, terminals=()=>w.terminals||[], theme=()=>({}),
     spaces=()=>[{id:"1",name:"voice-coach",machine:null,active:w.tab==="A"},{id:"2",name:"voice-coach",machine:null,active:w.tab!=="A"}],
-    window=()=>({visible:w.visible,active:false}), exec=(c,a)=>{w.calls.push(c); return new Promise(r=>setImmediate(()=>r(w.answer(c))));};`
+    window=()=>({visible:w.visible,active:false}), exec=(c,a)=>{w.calls.push(c); return new Promise(r=>setImmediate(()=>r(w.answer(c,a))));};`
 };
 world.el = el;
 world.answer = c => ({code:0,stdout:c==="gh" ? "[]" : c==="git" ? "" : JSON.stringify({...mock(),generated_at:new Date().toISOString()})});
 registerHooks({resolve:(id,ctx,next)=>fakes[id] ? {url:"data:text/javascript,"+encodeURIComponent(fakes[id]),shortCircuit:true} : next(id,ctx)});
 
-const openTwo = async () => {
-  const {default:Fleet} = await import("./fleet/main.js");
+const openTwo = async (restart="") => {
+  const {default:Fleet} = await import("./fleet/main.js"+restart);
   const jobs = [];
   const copies = [1,2].map(()=>{
     const view = new Fleet(), copy = {view};
@@ -281,4 +281,196 @@ test("a request cut off by a closed tab doesn't block the next one",async()=>{
   assert.equal(await s.run(1050,0,async()=>"early"),false);
   assert.equal(await s.run(1200,10,async()=>"next"),true);
   assert.equal(s.value,"next");
+});
+
+// Gowtham's switch, against a made-up queue that follows the `human` contract.
+function phoneQueue(holder) {
+  const q = {on:false,changes:0,holder,writes:[],sent:[],old:false,broken:false,sendCode:0,
+    use:() => ({state:!q.on ? "off" : q.holder ? "finishing" : "ready",changes:q.changes,changed_at:q.changes ? new Date().toISOString() : null,
+      requested_at:null,waiting_for:q.on && q.holder ? {id:q.holder.id,ticket:q.holder.ticket,terminal:q.holder.terminal} : null}),
+    set(on,expect=q.changes) {
+      if (expect !== q.changes) return {code:6,stdout:JSON.stringify({...q.use(),changed:false})};
+      const changed = q.on !== on;
+      if (changed) {q.on = on; q.changes++;}
+      return {code:0,stdout:JSON.stringify({...q.use(),changed})};
+    },
+    status() {
+      const data = {...mock(),generated_at:new Date().toISOString()};
+      Object.assign(data.resources[1],{open:!q.paused,holders:q.holder ? [q.holder] : [],in_use:q.holder ? 1 : 0});
+      if (!q.old) data.human_use = q.use();
+      return {code:q.broken ? 3 : 0,stdout:JSON.stringify(data)};
+    },
+    answer(c,args) {
+      if (c === "gh") return {code:0,stdout:"[]"};
+      if (c.endsWith("/hc")) {q.sent.push(args); return {code:q.sendCode,stdout:""};}
+      if (!c.endsWith("device-queue")) return {code:0,stdout:""};
+      if (args[0] === "status") return q.status();
+      q.writes.push(args.slice(1).join(" "));
+      return q.write ? q.write(args) : q.set(args[1]==="on",Number(args[3]));
+    }};
+  return q;
+}
+const held = more => ({...row("t5","iphone-1"),id:19,ticket:"GOW-23",...more});
+let later = 2e7;
+async function withPhone(t, holder, setup={}) {
+  t.mock.timers.enable({apis:["Date"],now:Date.now()+(later+=1e7)});
+  const q = Object.assign(phoneQueue(holder),setup), before = world.answer;
+  t.after(()=>{world.answer = before;});
+  Object.assign(world,{calls:[],clicks:{},visible:true,tab:"A",answer:q.answer});
+  const fleet = await openTwo();
+  await fleet.render();
+  return {q,fleet,shown:async()=>{await fleet.render(); return world.text.join("\n");},press:()=>fleet.click("iphone-switch"),
+    pass:s=>t.mock.timers.tick(s*1000)};
+}
+test("one press asks for the iPhone, names who is finishing and never calls it free early",async t=>{
+  const {q,fleet,shown,press} = await withPhone(t,held());
+  assert.match(await shown(),/I'm using it/);
+  await press();
+  assert.deepEqual(q.writes,["on --expect 0 --json"]);
+  let text = await shown();
+  assert.match(text,/Finishing/);
+  assert.match(text,/Not free yet. GOW-23 · t5 is finishing/);
+  assert.doesNotMatch(text,/You have it|handback_requested/);
+  // One message to the holder, and none from polling.
+  assert.equal(q.sent.length,1);
+  assert.deepEqual(q.sent[0].slice(0,2),["send","t5"]);
+  await fleet.wait(t.mock.timers,120);
+  assert.equal(q.sent.length,1);
+  q.holder = null;
+  await fleet.wait(t.mock.timers,20);
+  assert.match(await shown(),/You have it[^]*Agents wait until you turn this off/);
+  // Another space, and then a fresh Herdr, show the same thing without writing.
+  world.tab = "B";
+  assert.match(await shown(),/You have it/);
+  const restarted = await openTwo("?restarted");
+  await restarted.render();
+  assert.match(world.text.join("\n"),/You have it/);
+  assert.equal(q.writes.length,1);
+  await press();
+  assert.equal(q.writes[1],"off --expect 1 --json");
+  await restarted.render();
+  text = world.text.join("\n");
+  assert.match(text,/Available/);
+  assert.match(text,/Last recorded build aaaaaaa/);
+  assert.equal(q.sent.length,1);
+});
+test("returning it leaves a separate pause in place",async t=>{
+  const {q,shown,press} = await withPhone(t,null,{paused:true});
+  await press();
+  assert.match(await shown(),/You have it/);
+  await press();
+  assert.equal(q.on,false);
+  assert.doesNotMatch(await shown(),/Available|You have it/);
+});
+test("a double press or a second tab can't flip it back",async t=>{
+  const {q,shown,press} = await withPhone(t,held());
+  const first = world.clicks["iphone-switch"];
+  await Promise.all([press(),press(),press()]);
+  assert.deepEqual([q.on,q.changes,q.writes.length,q.sent.length],[true,1,1,1]);
+  // The same out-of-date control, pressed again after the change.
+  world.clicks["iphone-switch"] = first;
+  await press();
+  assert.deepEqual([q.on,q.changes,q.sent.length],[true,1,1]);
+  assert.doesNotMatch(await shown(),/Not confirmed|somewhere else/);
+  // Opposite presses at once: the first counts, the other does nothing.
+  const returning = press();
+  world.clicks["iphone-switch"] = first;
+  await Promise.all([returning,press()]);
+  assert.deepEqual([q.on,q.changes,q.writes.length],[false,2,3]);
+  assert.doesNotMatch(await shown(),/Not confirmed|somewhere else/);
+});
+test("an old tab returning hold A can't end hold B or bring A back",async t=>{
+  const {q,fleet,shown,press} = await withPhone(t,null);
+  const asksA = world.clicks["iphone-switch"];
+  await press();
+  await fleet.render();
+  const returnsA = world.clicks["iphone-switch"];
+  q.set(false); q.set(true);
+  world.clicks["iphone-switch"] = returnsA;
+  await press();
+  assert.deepEqual([q.on,q.changes],[true,3]);
+  assert.match(await shown(),/You have it[^]*Changed somewhere else/);
+  q.set(false);
+  world.clicks["iphone-switch"] = asksA;
+  await press();
+  assert.deepEqual([q.on,q.changes],[false,4]);
+  assert.deepEqual(q.writes,["on --expect 0 --json","off --expect 1 --json","on --expect 0 --json"]);
+});
+test("a status answer from before the press can't undo what it shows",async t=>{
+  const {q,fleet,shown,press,pass} = await withPhone(t,null);
+  let answerLate;
+  const early = q.status(), answer = world.answer;
+  world.answer = (c,a) => a?.[0]==="status" && !answerLate ? new Promise(r=>{answerLate = ()=>r(early);}) : answer(c,a);
+  pass(20);
+  fleet.render();
+  while (!answerLate) await new Promise(setImmediate);
+  const pressed = press();
+  while (!q.on) await new Promise(setImmediate);
+  await new Promise(r=>setTimeout(r,20));
+  answerLate();
+  await pressed;
+  assert.match(await shown(),/You have it/);
+});
+test("a failed, timed-out or unreadable request is never shown as done",async t=>{
+  const {q,shown,press,pass} = await withPhone(t,held());
+  q.write = () => ({code:3,stdout:""});
+  await press();
+  let text = await shown();
+  assert.match(text,/In use[^]*Not confirmed. Try again./);
+  pass(61);
+  assert.doesNotMatch(await shown(),/Not confirmed/);
+  // Stored, but the answer was lost. Status decides, and nobody is messaged on a guess.
+  q.write = a => {q.set(a[1]==="on",Number(a[3])); return Promise.reject(new Error("timed out"));};
+  await press();
+  text = await shown();
+  assert.match(text,/Finishing/);
+  assert.doesNotMatch(text,/Not confirmed/);
+  assert.equal(q.sent.length,0);
+  // A repeat that changed nothing isn't a new request.
+  await press();
+  await shown();
+  q.write = a => {const {code,stdout} = q.set(a[1]==="on",Number(a[3])); return {code,stdout:JSON.stringify({...JSON.parse(stdout),changed:false})};};
+  await press();
+  assert.match(await shown(),/Finishing/);
+  assert.equal(q.sent.length,0);
+  q.broken = true;
+  await press();
+  text = await shown();
+  assert.match(text,/Queue unavailable[^]*Unknown/);
+  assert.doesNotMatch(text,/I'm using it|Available|You have it/);
+});
+test("only a live holder with a valid address is messaged, and a missed message shows",async t=>{
+  for (const [holder,sent] of [[held({owner:"gone",flags:["quarantined","handback_requested"]}),0],[held({terminal:"t5; ls"}),0],[held({ticket:"--force"}),0],[null,0],[held(),1]]) {
+    await t.test(String(sent)+" "+(holder?.terminal||"none"),async t=>{
+      const {q,shown,press} = await withPhone(t,holder,{sendCode:1});
+      await press();
+      assert.equal(q.sent.length,sent);
+      const text = await shown();
+      if (holder?.owner === "gone") assert.match(text,/Finishing[^]*Owner left · slot held/);
+      if (holder) assert.doesNotMatch(text,/You have it/);
+      assert.equal(/may not have seen/.test(text),sent===1);
+    });
+  }
+});
+test("an old queue script has no switch, and a contradictory answer is unknown",async t=>{
+  const {shown} = await withPhone(t,null,{old:true});
+  assert.doesNotMatch(await shown(),/I'm using it/);
+  const base = {state:"off",waiting_for:null,changes:2,changed_at:null}, from = {id:19,ticket:"GOW-23",terminal:"t5"};
+  const parsed = (use,holder) => {
+    const data = mock();
+    Object.assign(data.resources[1],{open:true,holders:holder ? [holder] : [],in_use:holder ? 1 : 0});
+    return read({...data,human_use:{...base,...use}});
+  };
+  assert.equal(parsed({}).human.on,false);
+  assert.equal(parsed({state:"finishing",waiting_for:from},held()).human.holder.id,19);
+  for (const [use,holder] of [[{state:"ready"},held()],[{state:"finishing",waiting_for:from}],[{state:"finishing"},held()],
+    [{state:"finishing",waiting_for:{...from,id:20}},held()],[{state:null}],[{state:"later"}],[{changes:undefined}],[{changes:"2"}]])
+    assert.ok(parsed(use,holder).error,JSON.stringify(use));
+});
+test("someone in line for the iPhone is told a person is next",()=>{
+  const data = mock();
+  Object.assign(data.resources[1],{open:true,queue:[row("t3",null,1)]});
+  data.human_use = {state:"ready",waiting_for:null,changes:1};
+  data.resources[0].queue = [];
+  assert.match(get(make({groups:read(data).groups}),"Waiting"),/^iPhone #1 in line · you have it/);
 });

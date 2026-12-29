@@ -108,6 +108,7 @@ export function waiting(groups, address) {
     const who = holders.map(h => clean([h.ticket, h.terminal].filter(Boolean).join(" "), 40)).join(", ");
     let why = who && "held by " + who;
     if (!g.open || g.capacity == null) why = "queue paused";
+    if (g.human?.on) why = who ? "held by " + who + ", then you" : "you have it";
     rows.push([labels[g.kind] + " #" + r.place + " in line", why, age(r.wait_seconds)].filter(Boolean).join(" · "));
   }
   return rows;

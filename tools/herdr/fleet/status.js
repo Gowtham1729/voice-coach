@@ -28,8 +28,25 @@ const warnings = {
   quarantined: "Owner left · slot held", owner_unconfirmed: "Check owner",
   token_not_collected: "Unclaimed", owner_idle: "Owner idle", old: "Long wait or run"
 };
-export const issue = row => (row.flags || []).map(flag => warnings[flag] || String(flag)).join(" · ") ||
+// `handback_requested` is a normal part of returning the iPhone. Its row already says Finishing.
+export const issue = row => (row.flags || []).filter(flag => flag !== "handback_requested")
+  .map(flag => warnings[flag] || String(flag)).join(" · ") ||
   (row.stuck || row.old ? "Check request" : "");
+
+// Whether Gowtham has asked for the iPhone. Undefined when the queue script is too old to say,
+// null when its answer disagrees with the iPhone's holders.
+function human(use, phone) {
+  if (use === undefined) return undefined;
+  const from = use?.waiting_for;
+  const holder = from ? phone.holders.find(h => h.id === from.id && h.terminal === from.terminal) : null;
+  const fits = {
+    off: !from,
+    finishing: Boolean(holder),
+    ready: !from && !phone.holders.length
+  };
+  if (fits[use?.state] !== true || !Number.isSafeInteger(use.changes) || use.changes < 0) return null;
+  return { state:use.state, on:use.state !== "off", holder, changes:use.changes };
+}
 
 export function parse(result, now) {
   if (!result || result.code !== 0) return { error: "Queue unavailable" };
@@ -46,8 +63,15 @@ export function parse(result, now) {
     (g.capacity === null ? g.kind === "cloud" : Number.isInteger(g.capacity) && g.capacity > 0 && g.capacity <= 1000) &&
     [...g.holders, ...g.queue].every(r => typeof r?.terminal === "string" &&
       typeof r.ticket === "string" && Array.isArray(r.flags)))) return { error:"Incomplete queue snapshot" };
+  const phone = groups.find(g => g.kind === "iphone");
+  phone.human = human(data.human_use, phone);
+  if (phone.human === null) return { error:"Incomplete queue snapshot" };
   const rev = data.phone?.revision;
-  return { time, groups, revision: typeof rev === "string" && /^[a-f0-9]{40}$/i.test(rev) ? rev.slice(0,7) : null };
+  const revision = typeof rev === "string" && /^[a-f0-9]{40}$/i.test(rev) ? rev.slice(0,7) : null;
+  // Gowtham may have installed another build since this one was recorded.
+  const historical = Date.parse(data.human_use?.changed_at) > (Date.parse(data.phone?.recorded_at) || 0);
+  const build = (revision && historical ? "Last recorded build " : "Build ") + (revision || "unknown");
+  return { time, groups, build, human:phone.human };
 }
 
 export function slots(snapshot) {
@@ -55,13 +79,17 @@ export function slots(snapshot) {
   for (const g of snapshot.groups) {
     const name = labels[g.kind];
     const paused = !g.open || g.capacity == null;
-    const extra = g.kind === "iphone" ? "Build " + (snapshot.revision || "unknown") : "";
+    const extra = g.kind === "iphone" ? snapshot.build : "";
     const folder = r => g.kind === "path" ? String(r.path || "").split("/").filter(Boolean).pop() : "";
     function add(title, row) {
+      if (g.human?.on) {
+        rows.push({ title, state:row ? "Finishing" : "You have it", yours:!row, phone:true, row, extra });
+        return;
+      }
       const state = row ? (paused ? "Held · paused" : "In use") :
         g.capacity == null ? "Unconfigured" : paused ? "Paused" : g.queue.length ? "Pending" :
         g.kind === "path" ? "No holds" : "Available";
-      rows.push({ title, state, paused, row, extra: row ? folder(row) || extra : extra });
+      rows.push({ title, state, paused, phone:g.kind === "iphone", row, extra: row ? folder(row) || extra : extra });
     }
     if (g.kind === "sim") {
       for (let n = 1; n <= g.capacity; n++) {

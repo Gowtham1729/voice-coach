@@ -1,6 +1,6 @@
 # Fleet
 
-A read-only Herdr tab for the `voice-coach` spaces on Gowtham's Mac. Each task leads with what changed, then shows only the lines that have a source.
+A Herdr tab for the `voice-coach` spaces on Gowtham's Mac. It only reads, apart from one switch for the iPhone. Each task leads with what changed, then shows only the lines that have a source.
 
 | Line | Source |
 | --- | --- |
@@ -25,12 +25,26 @@ hc label "$HC_TERMINAL_ID" fleet.update="Trim keeps the last word." fleet.checks
 - Terminal contents and chats are never read.
 - All open Fleet tabs share one poll: the queue every 15 seconds, GitHub and Git every 60. While Herdr says its window is covered, that slows to 45 and 120, which keeps the data from going stale. Nothing is asked while no Fleet tab is selected. **Refresh** always asks.
 
+## I'm using it
+
+The switch under **iPhone** takes the phone for a person, or gives it back. The device queue stores it, so it is the same in both spaces and after a restart. `docs/device-queue.md` has the commands.
+
+| Shown | Meaning |
+| --- | --- |
+| Finishing | Asked for, but the named agent still holds the phone. No other agent can get it |
+| You have it | No agent holds it, and none can get it |
+| Anything else | The normal queue, including a separate pause |
+
+- Turning it on never interrupts anyone. The agent holding the phone gets one message asking it to finish and release.
+- Each press sends the state it was looking at. If that has changed, the queue refuses and Fleet shows the current state.
+- After any press Fleet reads the queue again and shows only that. If the queue can't be read, the iPhone is **Unknown** and the switch is hidden. An older queue script has no switch.
+
 ## Change it
 
 ```sh
 node --test tools/herdr/test-fleet.mjs
 herdr-app check tools/herdr/fleet
-cp tools/herdr/fleet/{brief,poll,status,main}.js tools/herdr/fleet/mod.json ~/.config/herdr-app/mods/fleet/
+cp tools/herdr/fleet/{brief,phone,poll,status,main}.js tools/herdr/fleet/mod.json ~/.config/herdr-app/mods/fleet/
 ```
 
 Copy the installed files somewhere outside `mods/` first. Herdr reloads the tab on save.

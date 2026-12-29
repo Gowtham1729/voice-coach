@@ -1,9 +1,10 @@
 import { View, div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { Switch, h_flex, v_flex } from "gpui-base";
 import { agents, checking, exec, focused, home, notify, panes, run, spaces, terminals, theme, window } from "herdr";
 import { age, issue, parse, roster, slots } from "./status.js";
 import { brief, clean, localEvidence, parseBranches, parsePulls, stateName } from "./brief.js";
 import { source } from "./poll.js";
+import { phoneSwitch } from "./phone.js";
 
 // Prefer main once PR #163 lands. During the staged rollout use the verified queue copy.
 const tools = () => ["", "build/worktrees/gow-20-device-queue/"].map(prefix =>
@@ -27,15 +28,28 @@ const heading = (label, meta, t) => row().px(10).h(44).justify_between()
   .child(line(label,t.foreground,16).font_semibold()).child(line(meta,t.muted,12));
 const empty = (label,t) => line(label, t.muted).px(10).py(15);
 
+// The first installed queue script. Undefined when there is none.
+async function queue(args, timeout) {
+  for (const path of tools())
+    if ((await exec("/bin/test", ["-x",path], {timeout:2000})).code === 0) return exec(path, args, {timeout});
+}
+
 async function loadQueue() {
   try {
-    for (const path of tools()) {
-      if ((await exec("/bin/test", ["-x",path], {timeout:2000})).code !== 0) continue;
-      return parse(await exec(path, ["status","--json"], {timeout:9000}), Date.now());
-    }
-    return {error:"Awaiting rollout"};
+    const result = await queue(["status","--json"], 9000);
+    return result ? parse(result, Date.now()) : {error:"Awaiting rollout"};
   } catch { return {error:"Queue unavailable"}; }
 }
+
+// Shared by every open Fleet tab, like the sources above.
+const phone = phoneSwitch({
+  write: (on, changes) => queue(["human", on ? "on" : "off", "--expect", String(changes), "--json"], 20000),
+  async read() {
+    await queueSource.run(Date.now(), 0, loadQueue, true);
+    return queueSource.value.human;
+  },
+  send: (terminal, text) => exec(home() + "/.local/bin/hc", ["send",terminal,text], {timeout:15000})
+});
 
 // One GitHub request and one Git call cover every task.
 async function loadCode() {
@@ -118,10 +132,31 @@ export default class Fleet extends View {
     return button(body, "agent-"+a.address, () => run("agent.focus", {terminal:a.address}), t);
   }
 
+  // A press names the state it wants and the one it was looking at, so an out-of-date tab changes nothing.
+  phoneControl(human, t, now) {
+    const color = human.state === "ready" ? t.ansi2 || t.done : t.working;
+    const {text, bad} = phone.note(human, now);
+    const words = column().child(line("I'm using it",t.foreground,14));
+    if (text) words.child(line(text,bad ? t.blocked : t.muted,12));
+    const track = h_flex().flex_none().items_center().w(36).h(20).p(2).rounded(10).bg(human.on ? color : t.dim || t.muted);
+    if (human.on) track.justify_end();
+    return Switch.new("iphone-switch").checked(human.on).disabled(phone.busy(now))
+      .accessibility_label("I'm using the iPhone").cursor_pointer()
+      .on_change((_,cx) => {
+        cx.spawn(async cx => { await phone.set(human, Date.now()); cx.notify(); });
+        cx.notify();
+      })
+      .child(row().px(10).py(8).pl(27).rounded(7).child(words).child(track.child(div().size(16).rounded(8).bg(t.surface))));
+  }
+
   device(d, i, list, t) {
     const r = d.row;
     const warning = r && issue(r);
-    const color = warning ? t.blocked : d.paused ? t.muted : d.waiting ? t.accent : r ? t.working : t.muted;
+    let color = r ? t.working : t.muted;
+    if (warning) color = t.blocked;
+    else if (d.yours) color = t.ansi2 || t.done;
+    else if (d.paused) color = t.muted;
+    else if (d.waiting) color = t.accent;
     const time = r ? (d.waiting ? "Wait " + age(r.wait_seconds) :
       (r.adopted ? "Tracked " : "Run ") + age(r.run_seconds) + "   ·   Waited " + age(r.wait_seconds)) : "";
     const label = r ? [clean(r.ticket,40), clean(r.terminal,40), d.extra].filter(Boolean).join("   ·   ") : d.extra;
@@ -185,7 +220,10 @@ export default class Fleet extends View {
           .child(line("Unknown",t.muted,12)));
       }
     } else {
-      for (const [i,d] of devices.entries()) queue.child(this.device(d,i,list,t));
+      for (const [i,d] of devices.entries()) {
+        queue.child(this.device(d,i,list,t));
+        if (d.phone && snapshot.human) queue.child(this.phoneControl(snapshot.human,t,now));
+      }
     }
     const when = error ? "" : "Updated " + Math.max(0,Math.floor((now-snapshot.time)/1000)) + "s ago";
     queue.child(row().px(10).py(8).justify_between().child(line(when,t.muted,12))
