@@ -110,7 +110,8 @@ extension AppModel {
   /// Holds on to the picked copy only until its sound was read, or couldn't be.
   @discardableResult
   func importClip(_ picked: PickedClip) -> Task<Void, Never>? {
-    guard let reading = prepareMimicReference(from: picked.url) else { return nil }
+    // The control can start a capture while a long video is still being copied.
+    guard canRecordTake, let reading = prepareMimicReference(from: picked.url) else { return nil }
     return Task {
       await reading.value
       withExtendedLifetime(picked) {}

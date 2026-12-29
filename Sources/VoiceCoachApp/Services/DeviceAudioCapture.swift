@@ -8,7 +8,7 @@
     static var isAvailable: Bool {
       #if DEBUG && targetEnvironment(simulator)
         // The simulator rig plays the part of another app.
-        if ProcessInfo.processInfo.environment["ICHIDO_RIG_APP_AUDIO"] == "1" { return true }
+        if ProcessInfo.processInfo.environment["ICHIDO_RIG_APP_AUDIO"] != nil { return true }
       #endif
       #if canImport(ScreenCaptureKit)
         if #available(iOS 27, *) { return SCContentSharingPicker.shared.isAvailable }
@@ -34,6 +34,7 @@
       typealias Completion = @MainActor @Sendable (Result<Void, Error>) -> Void
 
       var onCaptureInterrupted: (() -> Void)?
+      @MainActor var onCaptureProgress: (@MainActor () -> Void)?
 
       private let audioQueue = DispatchQueue(label: "ichido.device-audio", qos: .userInitiated)
       /// Written on the main actor. The audio queue reads it only while a stream is running.
@@ -49,7 +50,12 @@
       func requestStart(url: URL, completion: @escaping Completion) {
         finishStart(.failure(SystemAudioCaptureError.cancelled))
         stop()
-        writer = SoundOnlyWriter(url: url)
+        writer = SoundOnlyWriter(url: url) { [weak self] in
+          Task { @MainActor in
+            guard let self, self.writer?.url == url else { return }
+            self.onCaptureProgress?()
+          }
+        }
         pendingStart = completion
         let picker = SCContentSharingPicker.shared
         picker.defaultConfiguration = SCContentSharingPickerConfiguration()
@@ -135,16 +141,23 @@
             try writer.append(buffer)
           }
         } catch {
-          onCaptureInterrupted?()
+          interrupted(stream)
         }
       }
 
       /// Also called when the person stops sharing from the status bar or Control Center.
       func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        let stopped = ObjectIdentifier(stream)
+        interrupted(stream) { self.stream = nil }
+      }
+
+      /// A late report from an earlier stream must not end the one that runs now.
+      private func interrupted(
+        _ stream: SCStream, then: @escaping @MainActor @Sendable () -> Void = {}
+      ) {
+        let id = ObjectIdentifier(stream)
         Task { @MainActor in
-          guard let current = self.stream, ObjectIdentifier(current) == stopped else { return }
-          self.stream = nil
+          guard let current = self.stream, ObjectIdentifier(current) == id else { return }
+          then()
           self.onCaptureInterrupted?()
         }
       }

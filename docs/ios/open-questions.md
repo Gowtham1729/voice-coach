@@ -11,6 +11,8 @@ The simulator has no real microphone, headphones, calls, speech recognition or s
 3. **Interruptions.** Take a call, then unplug or disconnect headphones, while recording. The sound so far should be kept as a recording that stopped early, and nothing should start again by itself.
 4. **Permissions.** Allow and refuse the microphone on a new install, then change it in iPhone Settings and come back. Allowing it must not start a recording.
 5. **App audio.** Refuse Apple's screen-sharing prompt once, then allow it and record a clip from another app. The microphone must stay off. Then try an app that blocks recording, stop sharing from Control Center, and leave a clip for a day.
+   Then add **Record app audio** to Control Center and use it from another app: with Ichido closed, with it open, from a locked iPhone, twice in a row, and while Ichido records. Cancel the prompt and try again. Note whether the other app keeps playing.
+   With the Live Activity: check that the time matches the clip, also after a pause in the other app. Tap Stop in the Island and on the locked iPhone, let one recording reach 90 seconds in the background, and close Ichido in the app switcher while it records. Repeat on an iPhone without an Island.
 6. **Speech recognition.** Download a language, retry a missing transcript, then transcribe again in another language.
 7. **Files and Photos.** Open a long clip from iCloud and a video from Photos.
 8. **VoiceOver, Reduce Motion and Reduce Transparency.** Record, play and open an older recording, then step through a chart.

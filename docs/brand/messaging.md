@@ -65,6 +65,7 @@ On iPhone, **Practice** is the activity and **Recording** is the learner’s sav
 | --- | --- |
 | Record | Starts the microphone. VoiceOver says “Record voice”, with the hint “Starts your microphone.” No caption, modes or countdown. |
 | App audio | Records another app through screen sharing. VoiceOver says “Record app audio”, with the hint “Uses screen sharing. Your microphone stays off.” No caption. |
+| Record app audio | The control for Control Center, the Lock Screen and the Action button. Opens Ichido at Apple’s sharing prompt. It never stops a capture. |
 | From Files… / From Photos… | Imports in Library’s **More** menu. |
 | Round play button | The same for the reference and every recording. The symbol changes between play and pause, without a word beside it. VoiceOver names the action and the clip, such as “Play reference”. |
 | Play clip | Plays the sound around the selection, from the line on the waveform if it was moved. Becomes **Pause clip** and **Resume clip**. The round button under the waveform always plays only the selection, and VoiceOver calls it “Play selection”. |

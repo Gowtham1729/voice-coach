@@ -24,6 +24,7 @@
         dependencies: AppDependencies(
           recorder: RigMicrophone(folder: folder, words: words),
           systemAudioCapture: RigAppAudio(source: folder.appendingPathComponent("app-audio.wav")),
+          captureStatus: live.captureStatus,
           sessionStore: live.sessionStore, sessionChatResponder: live.sessionChatResponder,
           transcribe: { url, _, _ in
             if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
@@ -226,6 +227,8 @@
     func requestStart(
       url: URL, completion: @escaping @MainActor @Sendable (Result<Void, Error>) -> Void
     ) {
+      // Apple's prompt, left open.
+      if ProcessInfo.processInfo.environment["ICHIDO_RIG_APP_AUDIO"] == "waiting" { return }
       target = url
       started = Date()
       completion(.success(()))

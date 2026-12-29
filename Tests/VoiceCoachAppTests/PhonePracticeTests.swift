@@ -1737,6 +1737,7 @@
 
     init(
       root: URL? = nil, capture: any SystemAudioCapturing = NoSystemAudioCapture(),
+      captureStatus: any CaptureStatusShowing = NoCaptureStatus(),
       titleStatus: @escaping @MainActor () -> SmartTitleGenerator.Status = { .available },
       suggestTitle: @escaping @Sendable (String) async -> String? = { _ in nil },
       transcribe: @escaping @Sendable (URL) async throws -> TranscriptionResult = { _ in
@@ -1748,7 +1749,8 @@
       store = FailingStore(try SessionStore(rootURL: self.root))
       model = AppModel(
         dependencies: AppDependencies(
-          recorder: audio, systemAudioCapture: capture, sessionStore: store,
+          recorder: audio, systemAudioCapture: capture, captureStatus: captureStatus,
+          sessionStore: store,
           sessionChatResponder: LocalSessionChatResponder(),
           titleStatus: titleStatus,
           suggestTitle: suggestTitle,

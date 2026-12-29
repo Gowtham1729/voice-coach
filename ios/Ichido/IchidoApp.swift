@@ -10,6 +10,7 @@ struct IchidoApp: App {
 
   init() {
     PickedClip.removeCopies()
+    CaptureLiveActivity.prepare()
     #if ICHIDO_SCENARIOS
       _scenarios = State(initialValue: ScenarioHost(openReal: Self.openLibrary))
     #else

@@ -28,6 +28,9 @@ In a practice, tap **Record**, speak and tap **Stop**. Each recording appears be
 | Tap different phrases in Choose a phrase. | One checkmark and one selection move to the new phrase. Create practice saves only that phrase. |
 | Tap **Create practice**, even twice. | The practice opens with its reference. Nothing plays or records, no question follows, and Library doesn’t offer the clip again. |
 | Create a practice while the iPhone is full. | An error appears. The clip and the exact selection stay, so Create practice works again later. |
+| Record app audio and switch to the other app. | The Dynamic Island and the Lock Screen say **Waiting for app audio**, then count the recorded sound. Neither names the app or shows what was said. |
+| Tap **Stop** there, even twice. | Recording and sharing end once. Ichido opens at Choose a phrase with that clip, or says no audio was captured. |
+| Turn off Live Activities for Ichido, or swipe the activity away. | Recording goes on, and **Stop** in Ichido works as before. |
 | Go back from Choose a phrase before creating a practice. | Ichido asks whether to keep the full clip for 24 hours, and asks again before deleting it. |
 | Use a narrow iPhone or large text. | **App audio** and **Record** move above each other before a word is cut off. |
 | Delete one recording, then the practice. | The reference and the other recordings stay, and keep their numbers. The practice names how many recordings go with it. |

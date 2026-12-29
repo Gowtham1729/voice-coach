@@ -168,6 +168,14 @@ extension AppModel {
         // A cancelled or dismissed creation never publishes staged references.
       } catch {
         if !Task.isCancelled, mimicPreparationID == draftID {
+          #if os(iOS)
+            if excerpts.count == 1 {
+              presentError(
+                title: "Practice couldn’t be created",
+                message: Self.selectionFailureMessage(error))
+              return
+            }
+          #endif
           presentError(
             title: "Practices weren’t created",
             message: Self.practiceCreationFailureMessage(error, phrase: currentPhrase))
@@ -185,6 +193,20 @@ extension AppModel {
     #endif
     return draft.sourceName
   }
+
+  #if os(iOS)
+    /// On iPhone the editor has one selection. It can be adjusted, never deselected.
+    private static func selectionFailureMessage(_ error: Error) -> String {
+      switch error {
+      case AnalysisError.silentRecording, AnalysisError.emptyRecording:
+        return "No audio detected. Adjust the selection and try again."
+      case TranscriptionError.noSpeechRecognized:
+        return "No speech recognized. Adjust the selection and try again."
+      default:
+        return userFacingMessage(error, fallback: "Couldn’t prepare this selection. Try again.")
+      }
+    }
+  #endif
 
   /// Names the phrase when one clip has no audio or no recognized speech.
   static func practiceCreationFailureMessage(_ error: Error, phrase: String?) -> String {

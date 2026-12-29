@@ -15,6 +15,7 @@ struct RootView: View {
     }
     .background(TapSequence.Watcher())
     .modifier(ErrorAlert())
+    .answersAudioControl(app)
     .alert(
       "Playback unavailable",
       isPresented: Binding(

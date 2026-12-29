@@ -15,7 +15,8 @@ struct SoundOnlyWriterTests {
   func trimsAndCaps() throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).wav")
     defer { try? FileManager.default.removeItem(at: url) }
-    let writer = SoundOnlyWriter(url: url)
+    let reports = Counter()
+    let writer = SoundOnlyWriter(url: url) { reports.add() }
     try writer.append(second(amplitude: 0))
     #expect(!writer.heardAudio)
     #expect(!FileManager.default.fileExists(atPath: url.path))
@@ -24,10 +25,13 @@ struct SoundOnlyWriterTests {
     try writer.append(second(amplitude: 0))
     #expect(writer.heardAudio)
     #expect(writer.duration == 2)
+    #expect(reports.count == 1)
 
     for _ in 0..<95 { try writer.append(second(amplitude: 0.5)) }
     writer.close()
     try writer.append(second(amplitude: 0.5))
+    // Once at the first sound and once when it is full, however much comes after.
+    #expect(reports.count == 2)
     let file = try AVAudioFile(forReading: url)
     #expect(file.length == 90 * 48_000)
     #expect(file.fileFormat.channelCount == 1)
@@ -43,4 +47,11 @@ struct SoundOnlyWriterTests {
     }
     return buffer
   }
+}
+
+private final class Counter: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value = 0
+  var count: Int { lock.withLock { value } }
+  func add() { lock.withLock { value += 1 } }
 }

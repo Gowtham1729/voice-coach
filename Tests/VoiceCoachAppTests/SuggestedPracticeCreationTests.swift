@@ -74,6 +74,22 @@ struct SuggestedPracticeCreationTests {
     #expect(model.errorMessage != nil)
   }
 
+  #if os(iOS)
+    @Test("A silent selection stays open for adjustment on iPhone")
+    func silentSelection() async throws {
+      let (model, root, take) = try fixture(phrases: 3, silentClipRange: 2..<5)
+      defer { try? FileManager.default.removeItem(at: root) }
+      let draftID = try #require(model.mimicDraft?.id)
+      let selection = PracticeClipSelection(model.suggestedPracticeClips[1])
+      let task = try #require(model.createPracticeSessions(draftID: draftID, selections: [selection]))
+      await task.value
+      try expectOriginalOnly(model, take: take)
+      #expect(model.mimicDraft?.id == draftID)
+      #expect(model.errorTitle == "Practice couldn’t be created")
+      #expect(model.errorMessage == "No audio detected. Adjust the selection and try again.")
+    }
+  #endif
+
   @Test("A silent clip mid-batch fails the whole batch and names the phrase")
   func silentClipNamesPhrase() async throws {
     let (model, root, take) = try fixture(phrases: 3, silentClipRange: 2..<5)

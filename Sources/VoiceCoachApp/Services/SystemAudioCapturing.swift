@@ -2,6 +2,9 @@ import Foundation
 
 protocol SystemAudioCapturing: AnyObject {
   var onCaptureInterrupted: (() -> Void)? { get set }
+  /// Called at the first sound and when the recording is full. A timer may be late for them while
+  /// the app is in the background.
+  @MainActor var onCaptureProgress: (@MainActor () -> Void)? { get set }
   var heardAudio: Bool { get }
   /// Length of the clip so far when it doesn't start right away. Nil counts from the start.
   var capturedDuration: TimeInterval? { get }
@@ -14,6 +17,10 @@ protocol SystemAudioCapturing: AnyObject {
 
 extension SystemAudioCapturing {
   var capturedDuration: TimeInterval? { nil }
+  @MainActor var onCaptureProgress: (@MainActor () -> Void)? {
+    get { nil }
+    set {}
+  }
 }
 
 enum SystemAudioCaptureError: LocalizedError {

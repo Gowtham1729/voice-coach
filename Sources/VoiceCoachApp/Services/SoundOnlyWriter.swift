@@ -7,7 +7,9 @@ final class SoundOnlyWriter: @unchecked Sendable {
   /// The same near-silence floor as Mac audio capture.
   private static let silence: Float = 1e-4
 
-  private let url: URL
+  let url: URL
+  /// The first sound was written, or the recording is full.
+  private let onProgress: @Sendable () -> Void
   private let lock = NSLock()
   private var file: AVAudioFile?
   private var frames: AVAudioFramePosition = 0
@@ -15,7 +17,10 @@ final class SoundOnlyWriter: @unchecked Sendable {
   private var peak: Float = 0
   private var isOpen = true
 
-  init(url: URL) { self.url = url }
+  init(url: URL, onProgress: @escaping @Sendable () -> Void = {}) {
+    self.url = url
+    self.onProgress = onProgress
+  }
 
   var heardAudio: Bool { lock.withLock { frames > 0 } }
   var duration: TimeInterval { lock.withLock { Double(frames) / sampleRate } }
@@ -23,22 +28,25 @@ final class SoundOnlyWriter: @unchecked Sendable {
   var level: Float { lock.withLock { isOpen && peak > Self.silence ? 20 * log10(peak) : -80 } }
 
   func append(_ buffer: AVAudioPCMBuffer) throws {
-    try lock.withLock {
+    let isMilestone = try lock.withLock {
       guard isOpen, let mono = Self.mono(buffer), let samples = mono.floatChannelData?[0] else {
-        return
+        return false
       }
       peak = (0..<Int(mono.frameLength)).reduce(0) { max($0, abs(samples[$1])) }
       if file == nil {
-        guard peak > Self.silence else { return }
+        guard peak > Self.silence else { return false }
         sampleRate = mono.format.sampleRate
         file = try AVAudioFile(forWriting: url, settings: mono.format.settings)
       }
       let room = AVAudioFramePosition(Self.maximumDuration * sampleRate) - frames
-      guard room > 0 else { return }
+      guard room > 0 else { return false }
       mono.frameLength = min(mono.frameLength, AVAudioFrameCount(room))
       try file?.write(from: mono)
+      let isFirst = frames == 0
       frames += AVAudioFramePosition(mono.frameLength)
+      return isFirst || AVAudioFramePosition(mono.frameLength) == room
     }
+    if isMilestone { onProgress() }
   }
 
   /// Finishes the file. Sound that arrives later is ignored.

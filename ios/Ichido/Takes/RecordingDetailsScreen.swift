@@ -139,6 +139,11 @@ struct TranscriptCard: View {
 
   private var isReference: Bool { session.mimicReference?.take.id == recording.id }
 
+  private var copyLabel: String {
+    if isReference { return copied ? "Copied reference transcript" : "Copy reference transcript" }
+    return copied ? "Copied transcript" : "Copy transcript"
+  }
+
   private func actions(_ text: String) -> some View {
     Spread {
       TextButton(title: copied ? "Copied" : "Copy", symbol: copied ? "checkmark" : "doc.on.doc") {
@@ -149,11 +154,11 @@ struct TranscriptCard: View {
           copied = false
         }
       }
-      .accessibilityLabel(copied ? "Copied \(title) transcript" : "Copy \(title) transcript")
+      .accessibilityLabel(copyLabel)
       Spacer(minLength: 0)
       if model.systemTranscriptionStatus.isReady {
         TextButton(title: "Transcribe again", symbol: "arrow.clockwise") { asksReplace = true }
-          .accessibilityLabel("Transcribe \(title) again")
+          .accessibilityLabel(isReference ? "Transcribe reference again" : "Transcribe again")
       }
     }
   }

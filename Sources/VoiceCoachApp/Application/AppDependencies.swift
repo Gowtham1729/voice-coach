@@ -8,6 +8,7 @@ import VoiceCoachSession
 struct AppDependencies {
   let recorder: any AudioRecording
   let systemAudioCapture: any SystemAudioCapturing
+  var captureStatus: any CaptureStatusShowing = NoCaptureStatus()
   let sessionStore: any SessionStoring
   let sessionChatResponder: any SessionChatResponding
   #if os(iOS)
@@ -32,12 +33,15 @@ struct AppDependencies {
   static func live(storageRoot: URL? = nil) throws -> AppDependencies {
     #if os(macOS)
       let systemAudioCapture = SystemAudioCapture()
+      let captureStatus = NoCaptureStatus()
     #else
       let systemAudioCapture = DeviceAudio.makeCapture()
+      let captureStatus = CaptureLiveActivity()
     #endif
     return AppDependencies(
       recorder: AudioRecorder(),
       systemAudioCapture: systemAudioCapture,
+      captureStatus: captureStatus,
       sessionStore: try SessionStore(rootURL: storageRoot),
       sessionChatResponder: LocalSessionChatResponder(),
       soundComparison: LocalSoundComparisonService()
