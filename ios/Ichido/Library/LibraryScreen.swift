@@ -43,14 +43,15 @@ struct LibraryScreen: View {
         }
       }
     }
+    // Name the list and Back destination while search takes the title’s place.
+    .accessibilityLabel("Library")
     .navigationTitle("Library")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar(removing: .title)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) { more }
     }
-    .searchable(
-      text: $query, placement: .navigationBarDrawer(displayMode: .automatic),
-      prompt: "Search practices"
-    )
+    .searchable(text: $query, placement: .toolbarPrincipal, prompt: "Search practices")
     .clipImporter($importing)
     .bottomAction {
       VStack(spacing: 8) {
