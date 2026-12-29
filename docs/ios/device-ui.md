@@ -11,9 +11,8 @@ Reserve the build folder and then the iPhone in the device queue, and keep both 
 ```sh
 export DEVICE_QUEUE=<path to scripts/device-queue>             # only if your branch lacks it
 scripts/device-ui.sh build <UDID>
-scripts/device-ui.sh check <UDID>                              # read-only, prints Ichido's PID
-scripts/device-ui.sh run <UDID> test1OpensSamplePractices --rev <commit>
-scripts/device-ui.sh run <UDID> test2AskAICancelsTwice --rev <commit>
+scripts/device-ui.sh check <UDID> --ticket <ticket> --rev <commit>    # read-only
+scripts/device-ui.sh run <UDID> test2AskAICancelsTwice --ticket <ticket> --rev <commit> --change <number>
 ```
 
 | Test | What it proves |
@@ -30,7 +29,9 @@ Each `run` is one attempt. **Read the result before you run again.** A pass mean
 
 `run` refuses to start on an iPhone unless:
 
-- This terminal holds the iPhone in the queue for the same `--rev`. The queue records what its holder said is installed. It can’t read the build from the iPhone.
+- The queue’s own `check` says this terminal holds the iPhone for the same `--rev`. The queue records what its holder said is installed. It can’t read the build from the iPhone.
+- `--change` is the number the last `check` printed. A new number means a person took the iPhone, so check again and confirm that Ichido is in Sample practices.
+- Nobody has asked for the iPhone back. If someone has, start nothing and release it. A test that is already running finishes first, in one to two minutes.
 - Ichido is closed, or you add `--replace-pid <PID>`. Starting a test ends the open copy. **An idle screen doesn’t show whether someone is recording or writing.** Ask the owner, then pass the PID from `check`. A different PID is refused.
 - The screen is off, or you add `--attended` after asking.
 

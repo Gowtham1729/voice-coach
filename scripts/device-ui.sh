@@ -3,10 +3,13 @@
 # How to run it, and what a person has to do: docs/ios/device-ui.md
 #
 #   scripts/device-ui.sh build <UDID>           build and sign the test runner
-#   scripts/device-ui.sh check <UDID>           read-only: is the phone ready?
-#   scripts/device-ui.sh run <UDID> <test> [--rev <commit>] [--replace-pid <PID>] [--attended]
+#   scripts/device-ui.sh check <UDID> --ticket <ticket> --rev <commit>    read-only preflight
+#   scripts/device-ui.sh run <UDID> <test> --ticket <ticket> --rev <commit> --change <number>
+#                            [--replace-pid <PID>] [--attended]
 #
 # Tests: test1OpensSamplePractices, test2AskAICancelsTwice. Each run is one attempt.
+# --change is the number `check` printed. It changes when a person takes the iPhone, and then
+# everything `check` showed is out of date. A simulator needs none of these options.
 # On an iPhone, --rev is the installed commit and must match your place in the device queue.
 # --replace-pid says its owner confirmed that this running Ichido can close: nothing is being
 # recorded, written or reviewed. An idle screen doesn't prove that.
@@ -16,7 +19,7 @@ SCRIPT="${0:A}"
 cd "${SCRIPT:h}/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
-usage() { sed -n '2,15s/^# \{0,1\}//p' "$SCRIPT" >&2; exit 64; }
+usage() { sed -n '2,16s/^# \{0,1\}//p' "$SCRIPT" >&2; exit 64; }
 # Exit 2: no test ran, so this says nothing about Ichido. Exit 1: the test ran and failed.
 fail() { print -u2 -r -- "SETUP BLOCKED $*"; exit 2; }
 
@@ -24,12 +27,14 @@ fail() { print -u2 -r -- "SETUP BLOCKED $*"; exit 2; }
 ACTION="$1" TARGET="$2"
 shift 2
 BUNDLE_ID=com.gowtham1729.ichido
-ATTENDED=0 TEST="" REV="" REPLACE_PID=""
+ATTENDED=0 TEST="" REV="" REPLACE_PID="" TICKET="" CHANGE=""
 while (( $# )); do
   case "$1" in
     test1OpensSamplePractices | test2AskAICancelsTwice) TEST="$1" ;;
     --attended) ATTENDED=1 ;;
     --rev) REV="${2:?}"; shift ;;
+    --ticket) TICKET="${2:?}"; shift ;;
+    --change) CHANGE="${2:?}"; shift ;;
     --replace-pid) REPLACE_PID="${2:?}"; shift ;;
     *) usage ;;
   esac
@@ -70,20 +75,22 @@ ichido_pid() {
   print -r -- "$list" | awk '/\/Ichido\.app\/Ichido *$/ { print $1 }'
 }
 
-# This terminal must hold the iPhone, for the commit its owner confirmed. Reads no token.
-check_queue() {
+# This terminal must hold the iPhone for the commit its owner confirmed, and nobody may have asked
+# for it back. Prints the human use change number.
+queue_change() {
+  [[ -n "$TICKET" ]] || fail "Add --ticket"
   [[ "$REV" =~ '^[0-9a-f]{7,40}$' ]] || fail "Add --rev with the commit on the iPhone"
-  local queue="${DEVICE_QUEUE:-scripts/device-queue}"
+  local queue="${DEVICE_QUEUE:-scripts/device-queue}" answer exit_code=0
   [[ -x "$queue" ]] || fail "No device queue. Set DEVICE_QUEUE to its path"
-  "$queue" status --json | python3 -I -c '
-import json, sys
-terminal, revision = sys.argv[1:]
-resources = json.load(sys.stdin)["resources"]
-holders = [h for r in resources if r["kind"] == "iphone" for h in r["holders"]]
-sys.exit(not any(
-    terminal and h["terminal"] == terminal and h["state"] == "held"
-    and (h["revision"] or "").startswith(revision) for h in holders))
-' "${HC_TERMINAL_ID:-}" "$REV" || fail "This terminal doesn't hold the iPhone for $REV"
+  answer="$("$queue" check "$TICKET" iphone 2>/dev/null)" || exit_code=$?
+  case "$exit_code" in
+    0) ;;
+    5) fail "A person asked for the iPhone back. Start nothing, then release it" ;;
+    *) fail "The queue didn't confirm the iPhone for $TICKET, exit $exit_code" ;;
+  esac
+  [[ "$answer" =~ "^GO #[0-9]+ $TICKET iphone ${REV}[0-9a-f]*"$'\n'"human use change ([0-9]+)$" ]] ||
+    fail "The queue doesn't have the iPhone for $TICKET at $REV"
+  print -r -- "$match[1]"
 }
 
 # `run` starts Ichido again, which ends the copy that is open.
@@ -120,15 +127,23 @@ case "$ACTION" in
     git describe --always --abbrev=40 --dirty --exclude '*' > "$OUT/revision"
     print "Built $OUT from $(<"$OUT/revision")"
     ;;
-  check) check ;;
+  check)
+    [[ "$KIND" == simulator ]] && exit 0
+    NOW="$(queue_change)"
+    check
+    print "Human use change $NOW"
+    ;;
   run)
     [[ -n "$TEST" ]] || usage
     RUNS=("$OUT"/Build/Products/*.xctestrun(N))
     (( $#RUNS == 1 )) || fail "Build the runner first"
     if [[ "$KIND" == phone ]]; then
       check
-      check_queue
       check_replacement
+      # Last, right before the iPhone is used.
+      NOW="$(queue_change)"
+      [[ "$NOW" == "$CHANGE" ]] ||
+        fail "Human use change is $NOW, not ${CHANGE:-given}. Run check again and confirm the sample state"
     fi
     # The full log and result bundle can name things on the phone, so they never leave this folder.
     SCRATCH="$(mktemp -d)"
