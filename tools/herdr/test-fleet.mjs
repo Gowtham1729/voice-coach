@@ -162,24 +162,31 @@ test("local evidence opens only viewable files in the two review folders",()=>{
 });
 
 // The real view, twice, against a fake Herdr.
-const el = () => new Proxy(function(){}, {get:(_,k)=>k===Symbol.toPrimitive ? ()=>"" : el(), apply:()=>el()});
-const world = globalThis.fleetWorld = {calls:[],visible:true,tab:"A",
+function el() {
+  let id;
+  const e = new Proxy({}, {get:(_,k)=>(...args)=>{
+    if (k === "id") id = args[0];
+    if (k === "on_click") world.clicks[id] = args[0];
+    if (k === "child" && typeof args[0] === "string") world.text.push(args[0]);
+    return e;
+  }});
+  return e;
+}
+const world = globalThis.fleetWorld = {calls:[],clicks:{},text:[],agents:[],visible:true,tab:"A",
   panes:[{pane:"pa",mod:"fleet",tab:"A"},{pane:"pb",mod:"fleet",tab:"B"},{pane:"pc",terminal:"t1",tab:"C"}]};
 const fakes = {
   "gpui-kit":"export class View{}; export const div=()=>globalThis.fleetWorld.el();",
   "gpui-base":"const e=()=>globalThis.fleetWorld.el(); export const h_flex=e, v_flex=e;",
-  herdr:`const w=globalThis.fleetWorld; export const agents=()=>[], checking=()=>false, focused=()=>({tab:w.tab}),
-    home=()=>"/h", notify=()=>{}, panes=()=>w.panes, run=()=>{}, terminals=()=>[], theme=()=>({}),
+  herdr:`const w=globalThis.fleetWorld; export const agents=()=>w.agents, checking=()=>false, focused=()=>({tab:w.tab}),
+    home=()=>"/h", notify=()=>{}, panes=()=>w.panes, run=()=>{}, terminals=()=>w.terminals||[], theme=()=>({}),
     spaces=()=>[{id:"1",name:"voice-coach",machine:null,active:w.tab==="A"},{id:"2",name:"voice-coach",machine:null,active:w.tab!=="A"}],
-    window=()=>({visible:w.visible}), exec=(c,a)=>{w.calls.push(c); return new Promise(r=>setImmediate(()=>r(w.answer(c))));};`
+    window=()=>({visible:w.visible,active:false}), exec=(c,a)=>{w.calls.push(c); return new Promise(r=>setImmediate(()=>r(w.answer(c))));};`
 };
 world.el = el;
 world.answer = c => ({code:0,stdout:c==="gh" ? "[]" : c==="git" ? "" : JSON.stringify({...mock(),generated_at:new Date().toISOString()})});
 registerHooks({resolve:(id,ctx,next)=>fakes[id] ? {url:"data:text/javascript,"+encodeURIComponent(fakes[id]),shortCircuit:true} : next(id,ctx)});
 
-test("two spaces and a hidden tab share one poll",async t=>{
-  t.mock.timers.enable({apis:["Date"],now:Date.now()});
-  Object.assign(world,{calls:[],visible:true,tab:"A"});
+const openTwo = async () => {
   const {default:Fleet} = await import("./fleet/main.js");
   const jobs = [];
   const copies = [1,2].map(()=>{
@@ -188,31 +195,74 @@ test("two spaces and a hidden tab share one poll",async t=>{
     return copy;
   });
   const settle = async () => {while (jobs.length) await Promise.all(jobs.splice(0));};
-  const count = c => world.calls.filter(x=>x===c || (c==="queue" && x.endsWith("device-queue"))).length;
-  for (const c of copies) {c.view.init(null,c.cx); c.view.render(c.cx);}
-  assert.deepEqual([count("gh"),count("git")],[1,1]);
-  await settle();
-  assert.equal(count("queue"),1);
-  // A minute on screen: five-second ticks and renders in both copies.
-  for (let i=0;i<12;i++) {
-    t.mock.timers.tick(5000);
-    for (const c of copies) {c.tick(c.cx); c.view.render(c.cx);}
-    await settle();
-  }
-  assert.deepEqual([count("queue"),count("gh"),count("git")],[5,2,2]);
+  const each = async f => {copies.forEach(f); await settle();};
+  await each(c=>{c.view.init(null,c.cx); c.view.render(c.cx);});
+  return {
+    render:() => {world.text = []; return each(c=>c.view.render(c.cx));},
+    // Five-second ticks in both copies, as Herdr runs them.
+    async wait(clock, seconds, check=()=>{}) {
+      for (let i=0; i<seconds/5; i++) {
+        clock.tick(5000);
+        world.text = [];
+        copies.forEach(c=>c.view.render(c.cx));
+        check(world.text.join("\n"));
+        await each(c=>c.tick(c.cx));
+      }
+    },
+    async click(id) {world.clicks[id]({},copies[0].cx); await settle();}
+  };
+};
+const count = c => world.calls.filter(x=>x===c || (c==="queue" && x.endsWith("device-queue"))).length;
+const asked = () => [count("queue"),count("gh"),count("git")];
+
+test("two spaces and a hidden tab share one poll",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.now()});
+  Object.assign(world,{calls:[],visible:true,tab:"A"});
+  const fleet = await openTwo();
+  assert.deepEqual(asked(),[1,1,1]);
+  await fleet.wait(t.mock.timers,60);
+  assert.deepEqual(asked(),[5,2,2]);
   // The other space shows the shared result at once.
-  world.tab = "B"; world.calls = [];
-  for (const c of copies) c.view.render(c.cx);
-  await settle();
-  assert.equal(world.calls.length,0);
-  // A terminal tab, then a covered window: nothing is asked.
-  for (const change of [{tab:"C"},{tab:"A",visible:false}]) {
-    Object.assign(world,change);
-    t.mock.timers.tick(300000);
-    for (const c of copies) {c.tick(c.cx); c.view.render(c.cx);}
+  Object.assign(world,{tab:"B",calls:[]});
+  await fleet.render();
+  assert.deepEqual(asked(),[0,0,0]);
+  // No Fleet tab selected: nothing is asked, on screen or not.
+  for (const visible of [true,false]) {
+    Object.assign(world,{tab:"C",visible});
+    await fleet.wait(t.mock.timers,300);
   }
-  await settle();
   assert.equal(world.calls.length,0);
+  // Selecting it again asks at once.
+  world.tab = "B";
+  await fleet.render();
+  assert.deepEqual(asked(),[1,1,1]);
+});
+test("a selected Fleet stays current when Herdr reports it hidden, and Refresh always asks",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.now()+1e7});
+  const answer = world.answer;
+  let ios = check("ios","IN_PROGRESS","");
+  world.answer = c => c==="gh" ? {code:0,stdout:JSON.stringify([pr({statusCheckRollup:[ios]})])} : answer(c);
+  Object.assign(world,{calls:[],visible:false,tab:"A",agents:[{...agent(),space:"1"}],terminals:[{address:"t3",...noted({update:"PR #157"})}]});
+  const fleet = await openTwo();
+  await fleet.wait(t.mock.timers,360,text=>assert.doesNotMatch(text,/stale|out of date/));
+  // Six minutes in two copies: about one queue read per 45 seconds and one CI read per two minutes.
+  assert.deepEqual(asked(),[9,4,4]);
+  await fleet.render();
+  assert.match(world.text.join(),/ios running/);
+  // The failure shows after one press, whatever the window reports.
+  ios = check("ios","COMPLETED","FAILURE");
+  world.calls = [];
+  t.mock.timers.tick(1000);
+  await fleet.click("refresh");
+  assert.deepEqual(asked(),[1,1,1]);
+  await fleet.render();
+  assert.match(world.text.join(),/ios failed at a095bc8/);
+  // Back in view, the normal pace returns on the next tick.
+  await fleet.wait(t.mock.timers,20);
+  Object.assign(world,{calls:[],visible:true});
+  await fleet.wait(t.mock.timers,5);
+  assert.equal(count("queue"),1);
+  Object.assign(world,{answer,agents:[],terminals:[]});
 });
 test("a link that resolves outside the review folders is not opened",async()=>{
   const {openFile} = await import("./fleet/main.js"), path = "/h/Desktop/voice-coach/build/reviews/a.png";
@@ -226,9 +276,9 @@ test("a link that resolves outside the review folders is not opened",async()=>{
   world.answer = answer;
 });
 test("a request cut off by a closed tab doesn't block the next one",async()=>{
-  const s = source(10,100,"first");
-  s.run(1000,()=>new Promise(()=>{}));
-  assert.equal(await s.run(1050,async()=>"early",true),false);
-  assert.equal(await s.run(1200,async()=>"next"),true);
+  const s = source(100,"first");
+  s.run(1000,10,()=>new Promise(()=>{}));
+  assert.equal(await s.run(1050,0,async()=>"early"),false);
+  assert.equal(await s.run(1200,10,async()=>"next"),true);
   assert.equal(s.value,"next");
 });

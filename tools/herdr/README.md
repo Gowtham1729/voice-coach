@@ -23,7 +23,7 @@ hc label "$HC_TERMINAL_ID" fleet.update="Trim keeps the last word." fleet.checks
 - `fleet.link` takes a page in this GitHub repo or Linear, or a viewable file or folder in the main checkout's `build/design/` or `build/reviews/`.
 - Secrets, emails, home folders and device IDs are hidden before display. Redaction is a safety net, so keep them out of labels.
 - Terminal contents and chats are never read.
-- All open Fleet tabs share one poll: the queue every 15 seconds, GitHub and Git every 60. Nothing is asked while no Fleet tab is on screen.
+- All open Fleet tabs share one poll: the queue every 15 seconds, GitHub and Git every 60. While Herdr says its window is covered, that slows to 45 and 120, which keeps the data from going stale. Nothing is asked while no Fleet tab is selected. **Refresh** always asks.
 
 ## Change it
 

@@ -12,8 +12,10 @@ const project = () => home() + "/Desktop/voice-coach";
 const pullFields = "number,url,state,headRefName,headRefOid,updatedAt,statusCheckRollup";
 const branchFormat = ["%(refname:short)","%(objectname)","%(committerdate:unix)","%(contents:subject)"].join("%09");
 // Shared by every open Fleet tab. A lock left by a closed tab expires.
-const queueSource = source(14000, 30000, {error:"Checking queue…"});
-const codeSource = source(60000, 45000, {pulls:{}, branches:new Map()});
+const queueSource = source(30000, {error:"Checking queue…"});
+const codeSource = source(45000, {pulls:{}, branches:new Map()});
+// Milliseconds between requests. Covered is slower, but still inside the limits for calling data stale.
+const pace = {now:{queue:0, code:0}, shown:{queue:14000, code:60000}, covered:{queue:45000, code:120000}};
 const line = (s, c, size=13) => div().text_size(size).text_color(c).truncate().child(s);
 const dot = c => div().size(7).rounded(4).bg(c).flex_none();
 const row = () => h_flex().items_center().gap(10).flex_none();
@@ -61,16 +63,16 @@ export default class Fleet extends View {
     if (checking()) return;
     this.poll(cx);
     cx.timer.every(5000, cx => {
-      if (!this.visible()) return;
+      if (!this.selected()) return;
       this.poll(cx);
       cx.notify();
     });
   }
 
-  // Whether any Fleet tab is on screen. Herdr doesn't tell a tab's mod which pane it is in,
+  // Whether the selected tab is a Fleet. Herdr doesn't tell a tab's mod which pane it is in,
   // so hidden copies pass too. The shared sources are what keep it to one poll.
-  visible() {
-    return Boolean(window()?.visible) && panes().some(p => p.mod === "fleet" && p.tab === focused()?.tab);
+  selected() {
+    return panes().some(p => p.mod === "fleet" && p.tab === focused()?.tab);
   }
 
   local() {
@@ -79,11 +81,13 @@ export default class Fleet extends View {
   }
 
   poll(cx, force) {
-    if (checking() || !this.visible() || !this.local()) return;
-    const now = Date.now();
-    for (const [from, load] of [[queueSource,loadQueue],[codeSource,loadCode]])
-      if (!from.busy(now) && (force || from.due(now)))
-        cx.spawn(async cx => { if (await from.run(now,load,force)) cx.notify(); });
+    if (checking() || !this.local() || (!force && !this.selected())) return;
+    const now = Date.now(), screen = window();
+    // Visibility only sets the pace. A wrong answer can delay an update, never stop it.
+    let every = screen?.visible || screen?.active ? pace.shown : pace.covered;
+    if (force) every = pace.now;
+    for (const [from, wait, load] of [[queueSource,every.queue,loadQueue],[codeSource,every.code,loadCode]])
+      if (from.due(now, wait)) cx.spawn(async cx => { if (await from.run(now,wait,load)) cx.notify(); });
   }
 
   entry(b, a, t, now, linked) {
