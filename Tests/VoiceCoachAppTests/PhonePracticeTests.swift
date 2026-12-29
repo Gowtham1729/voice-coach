@@ -1269,7 +1269,127 @@
       }
     }
 
-    @Test("Only a new, complete free speech practice can request a name")
+    private func createSelection(
+      _ phone: PhoneFixture, adjusted: Bool = false, short: Bool = false
+    ) async throws {
+      let model = phone.model
+      let id = UUID()
+      let source: TakeSource = adjusted ? .importedAudio : .systemAudio
+      let url = try model.stageClip(id, source: source, name: "Full clip", fileName: "clip.wav")
+      try FakeAudio.writeTone(to: url, seconds: 4)
+      let full = TranscriptionResult(
+        text: "Skip this. Trains leave after sunset.",
+        words: [
+          TranscriptWord(word: "Skip", start: 0.1, end: 0.6),
+          TranscriptWord(word: "this.", start: 0.6, end: 1.2),
+          TranscriptWord(word: "Trains", start: 2, end: 2.5),
+          TranscriptWord(word: "leave", start: 2.5, end: 2.9),
+          TranscriptWord(word: "after", start: 2.9, end: 3.3),
+          TranscriptWord(word: "sunset.", start: 3.3, end: 3.8),
+        ])
+      model.mimicPreparationID = id
+      await model.presentMimicDraft(
+        id: id, url: url, sourceName: "Full clip", source: source, transcription: full
+      ).value
+      let clips = model.suggestedPracticeClips
+      try #require(clips.count == 2)
+      var selection = PracticeClipSelection(clips[short ? 0 : 1])
+      if adjusted { selection.start -= 0.1 }  // Forces fresh recognition of just the trimmed audio.
+      let creation = try #require(
+        model.createPracticeSessions(draftID: id, selections: [selection]))
+      await creation.value
+    }
+
+    @Test("Only the saved selection names the practice in Library", arguments: [false, true])
+    func selectedReference(adjusted: Bool) async throws {
+      try await withTitles { phone, _, suggestion in
+        try await createSelection(phone, adjusted: adjusted)
+        let model = phone.model
+        let id = try #require(model.selectedSessionID)
+        let task = try #require(model.pendingTitles[id])
+        try await phone.until { _ in suggestion.reply != nil }
+        var expected = try #require(phone.store.load().first { $0.id == id })
+        #expect(expected.name == "Trains leave after sunset.")
+        #expect(suggestion.transcript == (adjusted ? SamplePractice.text : expected.name))
+        #expect(suggestion.transcript == expected.mimicReference?.take.transcription?.text)
+        #expect(model.mimicDraft == nil && model.workingClips.isEmpty)
+
+        expected.name = "Evening Train Schedule"
+        suggestion.finish(expected.name)
+        await task.value
+        let row = try #require(model.libraryPractices(filter: .all, query: "Evening").first)
+        #expect(row.id == id && model.safeTitle(of: row, inLibrary: true) == expected.name)
+        let saved = try #require(phone.store.load().first { $0.id == id })
+        #expect(saved == expected)
+        #expect(PracticeCatalog.title(of: saved) == expected.name)
+        defaults.set(true, forKey: LibraryWords.key)
+        #expect(model.safeTitle(of: saved, inLibrary: true).hasPrefix("Practice "))
+        #expect(model.libraryPractices(filter: .all, query: "Evening").isEmpty)
+      }
+    }
+
+    @Test(
+      "An ineligible selection or failed save never requests a title",
+      arguments: ["off", "hidden", "short", "save failed"])
+    func referenceFallback(_ reason: String) async throws {
+      try await withTitles { phone, _, suggestion in
+        if reason == "off" { defaults.set(false, forKey: key) }
+        if reason == "hidden" { defaults.set(true, forKey: LibraryWords.key) }
+        phone.store.fails = reason == "save failed"
+        try await createSelection(phone, short: reason == "short")
+        #expect(phone.model.pendingTitles.isEmpty && suggestion.checks == 0)
+        let saved = try phone.store.load().filter { $0.id != phone.sessionID }
+        if phone.store.fails {
+          #expect(saved.isEmpty && phone.model.openClip != nil)
+        } else {
+          let fallback = reason == "short" ? "Skip this." : "Trains leave after sunset."
+          #expect(saved.first?.name == fallback)
+        }
+      }
+    }
+
+    @Test(
+      "A late title cannot undo edits or name a changed reference",
+      arguments: [
+        "failure", "rename", "hide", "hide in Library", "opt out", "delete",
+        "replace reference", "change transcript",
+      ])
+    func lateReferenceReply(_ change: String) async throws {
+      try await withTitles { phone, _, suggestion in
+        try await createSelection(phone)
+        let model = phone.model
+        let practice = try #require(model.selectedSession)
+        let id = practice.id
+        let task = try #require(model.pendingTitles[id])
+        try await phone.until { _ in suggestion.reply != nil }
+        switch change {
+        case "rename": model.rename(id, to: "My name")
+        case "hide": model.setHidesWords(true, for: id)
+        case "hide in Library": defaults.set(true, forKey: LibraryWords.key)
+        case "opt out": defaults.set(false, forKey: key)
+        case "delete": model.deleteSession(id)
+        case "replace reference", "change transcript":
+          let old = try #require(practice.mimicReference?.take)
+          let replacement = PracticeSession(
+            id: change == "replace reference" ? UUID() : old.id,
+            audioURL: old.audioURL, source: old.source, result: old.result,
+            transcription: change == "change transcript"
+              ? SamplePractice.transcription : old.transcription)
+          let index = try #require(model.sessions.firstIndex { $0.id == id })
+          model.sessions[index].mimicReference?.take = replacement
+          try #require(model.persist(analysisTakeIDs: [replacement.id]))
+        default: break
+        }
+        suggestion.finish(change == "failure" ? nil : "Evening Train Schedule")
+        await task.value
+        let saved = try phone.store.load().first { $0.id == id }
+        let expected = change == "rename" ? "My name" : practice.name
+        #expect(saved?.name == (change == "delete" ? nil : expected))
+        #expect(model.pendingTitles.isEmpty)
+      }
+    }
+
+    @Test("Recording requests a name only when it creates a complete free speech practice")
     func eligibility() async throws {
       try await withTitles { phone, id, _ in
         defaults.removeObject(forKey: key)

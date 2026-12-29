@@ -142,6 +142,11 @@ extension AppModel {
           selectedTakeID = nil
           mimicWorkspaceMode = .practice
           destination = .practice(only.id)
+          #if os(iOS)
+            if let reference = only.mimicReference {
+              scheduleDeferredSmartTitle(for: only, from: reference.take)
+            }
+          #endif
         } else {
           selectedSessionID = nil
           selectedTakeID = nil
