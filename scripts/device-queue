@@ -1,0 +1,715 @@
+#!/usr/bin/python3 -IS
+"""One queue on this Mac for the simulators, the iPhone, cloud runs and shared build folders.
+
+It only keeps the list. It never boots, installs, stops or deletes anything.
+Commands and rollout: docs/device-queue.md
+"""
+import argparse, datetime, fcntl, hashlib, json, os, pwd, re, secrets, select, shutil, sqlite3, subprocess, sys, time, unicodedata, urllib.parse
+
+TEST_DIR = os.environ.get("ICHIDO_QUEUE_DIR")  # tests only: other state, and a fake `hc` inside it
+STATE = TEST_DIR or os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local/state/ichido-device-queue")
+SIGNAL = os.path.join(STATE, "changed")
+SCHEMA = 1
+DATABASE = os.path.join(STATE, "queue.sqlite3")
+HEARTBEAT = 30  # seconds between safety checks while waiting; a change wakes it at once
+OLD_RUN, OLD_WAIT, IDLE = 60 * 60, 30 * 60, 10 * 60  # only change what status says, never who holds a slot
+OK, REFUSED, UNSURE, ENDED, QUEUED, TIMED_OUT = 0, 1, 3, 4, 75, 124  # OK from `request` always means you hold it
+KINDS = ["sim", "iphone", "cloud", "path"]
+
+TABLES = """
+CREATE TABLE requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ticket TEXT NOT NULL,
+  address TEXT NOT NULL, born INTEGER NOT NULL, pid INTEGER NOT NULL, pid_start TEXT NOT NULL,
+  kind TEXT NOT NULL, path TEXT NOT NULL DEFAULT '', revision TEXT,
+  state TEXT NOT NULL, slot INTEGER, adopted INTEGER NOT NULL DEFAULT 0, asked REAL NOT NULL, granted REAL, ended REAL, note TEXT,
+  token TEXT, token_hash TEXT UNIQUE, collected INTEGER NOT NULL DEFAULT 0, installed INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX one_open ON requests (ticket, address, born, kind, path) WHERE state IN ('queued', 'held');
+CREATE TABLE resources (kind TEXT PRIMARY KEY, capacity INTEGER, open INTEGER NOT NULL DEFAULT 0, note TEXT);
+INSERT INTO resources (kind, capacity) VALUES ('sim', 2), ('iphone', 1), ('cloud', NULL), ('path', 1);
+CREATE TABLE passes (address TEXT NOT NULL, born INTEGER NOT NULL, pass_hash TEXT UNIQUE, PRIMARY KEY (address, born));
+CREATE TABLE phone (one INTEGER PRIMARY KEY CHECK (one = 1), revision TEXT, ticket TEXT, at REAL);
+INSERT INTO phone (one) VALUES (1);
+"""
+
+
+class Stop(Exception):
+    def __init__(self, message, code=REFUSED):
+        super().__init__(message)
+        self.code = code
+
+
+# --- Storage -----------------------------------------------------------------
+
+def connect():
+    os.umask(0o077)
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    db = sqlite3.connect(DATABASE, timeout=10, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA synchronous = FULL")
+    db.execute("PRAGMA fullfsync = ON")
+    with Change(db):
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA:
+            raise Stop("A newer device-queue wrote this queue. Use the copy in the main checkout.", UNSURE)
+        if version == 0:
+            for statement in TABLES.split(";\n"):
+                db.execute(statement)
+            db.execute("PRAGMA user_version = %d" % SCHEMA)
+    os.close(os.open(SIGNAL, os.O_WRONLY | os.O_CREAT, 0o600))
+    return db
+
+
+class Change:
+    """One write transaction. Everyone else sees all of it or none of it."""
+    def __init__(self, db):
+        self.db = db
+
+    def __enter__(self):
+        self.db.execute("BEGIN IMMEDIATE")
+        self.before = self.db.total_changes
+
+    def __exit__(self, kind, *_):
+        self.db.execute("ROLLBACK" if kind else "COMMIT")
+        if not kind and self.db.total_changes != self.before:
+            with open(SIGNAL, "w") as signal:  # after the commit, so a woken waiter sees it
+                signal.write("%d" % time.time_ns())
+
+
+def open_requests(db, kind=None):
+    return db.execute("SELECT * FROM requests WHERE state IN ('queued', 'held') AND (?1 IS NULL OR kind = ?1) "
+                      "ORDER BY id", (kind,)).fetchall()
+
+
+def find_open(db, ticket, owner, kind, path):
+    return db.execute("SELECT * FROM requests WHERE ticket = ? AND address = ? AND born = ? AND kind = ? AND path = ? "
+                      "AND state IN ('queued', 'held')", (ticket, owner["address"], owner["born"], kind, path)).fetchone()
+
+
+def enqueue(db, ticket, owner, kind, path, revision):
+    return db.execute("INSERT INTO requests (ticket, address, born, pid, pid_start, kind, path, revision, state, asked) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)",
+                      (ticket, owner["address"], owner["born"], owner["pid"], owner["pid_start"], kind, path, revision,
+                       time.time())).lastrowid
+
+
+def finish(db, row, state, note=None):
+    """Close an open request, unless it changed since it was read: closed, granted, or its terminal was recovered."""
+    done = db.execute("UPDATE requests SET state = ?, ended = ?, note = COALESCE(?, note), token = NULL "
+                      "WHERE id = ? AND state = ? AND pid = ? AND pid_start = ?",
+                      (state, time.time(), note, row["id"], row["state"], row["pid"], row["pid_start"])).rowcount
+    # Without a recorded install, nobody can say what the last holder left on the phone.
+    if done and row["kind"] == "iphone" and row["state"] == "held" and (state != "released" or not row["installed"]):
+        db.execute("UPDATE phone SET revision = NULL, ticket = ?, at = ?", (row["ticket"], time.time()))
+    return done
+
+
+# --- Who is asking, and are they still there ---------------------------------
+
+def hc(address, limit=5):
+    """Herdr's record for a terminal, None if it has no such terminal. Raises when it can't say."""
+    tool = os.path.join(TEST_DIR, "hc") if TEST_DIR else (
+        shutil.which("hc") or os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local/bin/hc"))
+    try:
+        out = subprocess.run([tool, "get", address, "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             stdin=subprocess.DEVNULL, timeout=limit)
+        reply = json.loads(out.stdout or out.stderr)
+        if "error" in reply:
+            if reply["error"]["kind"] == "not_found":
+                return None
+            raise ValueError
+        if reply["address"] != address or not reply["state"]:
+            raise ValueError
+        int(reply["created_ms"]), int(reply["pid"])
+        return reply
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        raise Stop("Herdr didn't give a clear answer about %s. Nothing changed." % address, UNSURE)
+
+
+def ps(pid, field):
+    out = subprocess.run(["/bin/ps", "-o", field + "=", "-p", str(pid)], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, env={"LC_ALL": "C", "TZ": "UTC"}, timeout=10)
+    return " ".join(out.stdout.decode().split())
+
+
+def process_gone(pid, started):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        pass
+    now = ps(pid, "lstart")
+    return bool(now) and now != started  # another program has the number now
+
+
+def owner_of(address):
+    record = hc(address)
+    if record is None or record["state"] != "live":
+        raise Stop("%s is not a live Herdr terminal." % address)
+    started = ps(record["pid"], "lstart")
+    if not started:
+        raise Stop("Can't see the program running in %s." % address, UNSURE)
+    return {"address": address, "born": int(record["created_ms"]), "pid": int(record["pid"]), "pid_start": started}
+
+
+def caller(db, pass_file):
+    """The terminal that is really asking: proven by a pass from the coordinator, or by this command running in it.
+    An address alone proves nothing. Codex runs commands from a shared process outside the terminal, where
+    HC_TERMINAL_ID can be someone else's, so Codex agents need a pass."""
+    if pass_file:
+        row = db.execute("SELECT * FROM passes WHERE pass_hash = ?", (digest(read_pass(pass_file)),)).fetchone()
+        owner = owner_of(row["address"]) if row else None
+        if not owner or owner["born"] != row["born"]:
+            raise Stop("That pass isn't valid for a live terminal. Ask the coordinator for a new one.")
+        return owner
+    hint = " If you are a Codex agent, ask the coordinator for a pass and add --pass-file."
+    address, pid = os.environ.get("HC_TERMINAL_ID", ""), os.getpid()
+    if not re.fullmatch(r"t[0-9a-z]+", address):
+        raise Stop("This isn't a Herdr terminal on this Mac." + hint)
+    try:
+        owner = owner_of(address)
+    except Stop as stop:
+        raise Stop(str(stop) + hint, stop.code)
+    while pid > 1:
+        if pid == owner["pid"]:
+            return owner
+        pid = int(ps(pid, "ppid") or 0)
+    raise Stop("HC_TERMINAL_ID says %s, but this command isn't running in it.%s" % (address, hint))
+
+
+def read_pass(path):
+    try:
+        with open(path) as file:
+            if os.fstat(file.fileno()).st_mode & 0o077:
+                raise Stop("Other people can read %s. Ask the coordinator for a new pass." % path)
+            return file.read(200).strip()
+    except (OSError, UnicodeDecodeError):
+        raise Stop("Can't read a pass from %s. Ask the coordinator for a new one." % path)
+
+
+def check(row, limit=5):
+    """(owner, activity, seconds in that activity). Owner is 'live', 'gone' or 'unsure'. 'gone' needs two proofs:
+    Herdr says that terminal ended, and its program has exited."""
+    try:
+        record = hc(row["address"], limit)
+        if record and int(record["created_ms"]) == row["born"] and record["state"] == "live":
+            activity = str((record.get("status") or {}).get("state") or "no_agent")
+            since = record.get("status_ms")
+            return ("live", activity if re.fullmatch("[a-z_]{1,20}", activity) else "other",
+                    max(0, int(time.time() - since / 1000)) if since else None)
+        ended = record is None or int(record["created_ms"]) != row["born"] or record["state"] == "finished"
+        return ("gone" if ended and process_gone(row["pid"], row["pid_start"]) else "unsure"), None, None
+    except (Stop, OSError, subprocess.SubprocessError):
+        return "unsure", None, None
+
+
+# --- Granting ----------------------------------------------------------------
+
+def overlap(a, b):
+    return a["kind"] == b["kind"] and (a["kind"] != "path" or a["path"] == b["path"]
+                                       or a["path"].startswith(b["path"] + "/") or b["path"].startswith(a["path"] + "/"))
+
+
+def grant(db, checked):
+    """Give free slots to the first in line, if they were just seen alive. Call inside a Change.
+    Returns those first in line that still need checking."""
+    unchecked = []
+    for resource in db.execute("SELECT * FROM resources WHERE open = 1 AND capacity IS NOT NULL").fetchall():
+        rows, ahead = open_requests(db, resource["kind"]), []
+        held = [r for r in rows if r["state"] == "held"]
+        for row in (r for r in rows if r["state"] == "queued"):
+            if in_the_way(row, held) >= resource["capacity"] or in_the_way(row, ahead):
+                ahead.append(row)
+            elif checked.get(row["id"]) == "live":
+                give(db, row)
+                held.append(row)
+            else:
+                ahead.append(row)  # nobody overtakes, even when we can't tell if this owner is still there
+                if row["id"] not in checked:
+                    unchecked.append(row)
+    return unchecked
+
+
+def in_the_way(row, others):
+    return sum(overlap(row, other) for other in others if other["id"] != row["id"])
+
+
+def give(db, row, adopted=False):
+    token = "dq-" + secrets.token_urlsafe(18)
+    used = {r["slot"] for r in open_requests(db, row["kind"])}
+    slot = next(n for n in range(1, len(used) + 2) if n not in used)
+    db.execute("UPDATE requests SET state = 'held', granted = ?, token = ?, token_hash = ?, slot = ?, adopted = ? WHERE id = ?",
+               (time.time(), token, digest(token), slot, adopted, row["id"]))
+
+
+def settle(db, limit=5):
+    """Grant what is free. Safe to repeat, so any command finishes a crashed one's work.
+
+    Only someone about to get a slot is looked up in Herdr, outside the transaction. Someone who left the queue by
+    ending their terminal is dropped. Someone who ended while holding a slot keeps it: a build, a cloud run or a
+    person may still be using it, and only the coordinator can check that."""
+    checked, gone, deadline = {}, [], time.monotonic() + limit
+    while True:
+        with Change(db):
+            for row in gone:
+                finish(db, row, "gone", "terminal ended while waiting")
+            unchecked = grant(db, checked)
+        if not unchecked:
+            return
+        for row in unchecked:
+            left = deadline - time.monotonic()
+            checked[row["id"]] = check(row, left)[0] if left > 0 else "unsure"
+        gone = [row for row in unchecked if checked[row["id"]] == "gone"]
+
+
+# --- Input -------------------------------------------------------------------
+
+def ticket_name(text):
+    if not re.fullmatch(r"[A-Za-z]+-\d+", text):
+        raise argparse.ArgumentTypeError("use a ticket such as GOW-20")
+    return text.upper()
+
+
+def resource_name(text):
+    if text in ("sim", "iphone", "cloud"):
+        return text, ""
+    if text.startswith("path:") and len(text) > 5:
+        try:
+            return "path", canonical(text[5:])
+        except OSError as error:
+            raise argparse.ArgumentTypeError(str(error))
+    raise argparse.ArgumentTypeError("use sim, iphone, cloud or path:<folder>")
+
+
+def canonical(path):
+    """One spelling per folder: links, `..` and letter case resolved, whether or not it exists yet."""
+    path, rest = os.path.realpath(os.path.expanduser(path)), []
+    while not os.path.exists(path):
+        path, name = os.path.split(path)
+        rest.insert(0, name)
+    if hasattr(fcntl, "F_GETPATH"):
+        handle = os.open(path, os.O_RDONLY)
+        path = fcntl.fcntl(handle, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0").decode()
+        os.close(handle)
+    return unicodedata.normalize("NFC", os.path.join(path, *rest)).casefold().rstrip("/")
+
+
+def commit(text):
+    out = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", text + "^{commit}"],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    sha = out.stdout.decode().strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise Stop("%s is not a commit in this checkout." % text)
+    return sha
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def age(seconds):
+    seconds = max(0, int(seconds))
+    if seconds < 60:
+        return "%ds" % seconds
+    return "%dm" % (seconds // 60) if seconds < 3600 else "%dh%02dm" % (seconds // 3600, seconds % 3600 // 60)
+
+
+def label(row):
+    return "path:" + row["path"] if row["kind"] == "path" else row["kind"]
+
+
+# --- Worker commands ---------------------------------------------------------
+
+def request(db, args):
+    owner, (kind, path) = caller(db, args.pass_file), args.resource
+    if kind == "iphone" and not args.rev:
+        raise Stop("The iPhone needs --rev <commit you will test>.")
+    revision = commit(args.rev) if args.rev else None
+    with Change(db):
+        row = find_open(db, args.ticket, owner, kind, path)
+        if row is None:
+            number = enqueue(db, args.ticket, owner, kind, path, revision)
+        else:
+            number = row["id"]
+            if revision and revision != row["revision"]:
+                if row["state"] == "held":
+                    raise Stop("You already hold this for %s. Record a new build with `installed`." % row["revision"])
+                db.execute("UPDATE requests SET revision = ? WHERE id = ?", (revision, number))
+            if (row["pid"], row["pid_start"]) != (owner["pid"], owner["pid_start"]):  # Herdr recovered this terminal
+                db.execute("UPDATE requests SET pid = ?, pid_start = ? WHERE id = ?",
+                           (owner["pid"], owner["pid_start"], number))
+    if args.wait:
+        return watch(db, number, args.timeout)
+    settle(db)
+    return report(db, number)
+
+
+def report(db, number):
+    with Change(db):  # note that the token is out before showing it
+        db.execute("UPDATE requests SET collected = 1 WHERE id = ? AND state = 'held' AND collected = 0", (number,))
+        row = db.execute("SELECT * FROM requests WHERE id = ?", (number,)).fetchone()
+        others = [r for r in open_requests(db, row["kind"]) if r["id"] < number and r["state"] == "queued"]
+        resource = db.execute("SELECT * FROM resources WHERE kind = ?", (row["kind"],)).fetchone()
+    if row["state"] == "held":
+        print("HELD #%d %s %s after waiting %s" % (number, row["ticket"], label(row), age(row["granted"] - row["asked"])))
+        print("token %s" % row["token"])
+        return OK
+    if row["state"] == "queued":
+        print("QUEUED #%d %s %s, place %d%s. Don't use it yet." % (
+            number, row["ticket"], label(row), in_the_way(row, others) + 1,
+            "" if resource["open"] and resource["capacity"] else ", not open yet"))
+        return QUEUED
+    print("ENDED #%d %s: %s" % (number, row["state"], row["note"] or "no reason given"))
+    return ENDED
+
+
+def watch(db, number, timeout):
+    """Sleep until the queue changes. Holders and other waiters are never polled."""
+    deadline = time.monotonic() + timeout if timeout is not None else float("inf")
+    mine = db.execute("SELECT * FROM requests WHERE id = ?", (number,)).fetchone()
+    queue, signal = select.kqueue(), os.open(SIGNAL, os.O_RDONLY)
+    # Listening starts before the first look, so a change in between still wakes us.
+    queue.control([select.kevent(signal, select.KQ_FILTER_VNODE, select.KQ_EV_ADD | select.KQ_EV_CLEAR,
+                                 select.KQ_NOTE_WRITE)], 0)
+    try:
+        queue.control([select.kevent(mine["pid"], select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)], 0)
+    except ProcessLookupError:
+        pass  # already gone, seen below
+    told, events = False, []
+    while True:
+        ended = any(event.filter == select.KQ_FILTER_PROC for event in events)
+        if not events:  # first look or heartbeat; a change was already settled by whoever made it
+            ended = process_gone(mine["pid"], mine["pid_start"])  # an exit while we registered sends no event
+            settle(db, max(0.1, min(5, deadline - time.monotonic())))
+        if ended:
+            raise Stop("This terminal has ended. Its place is kept in case it comes back.", ENDED)
+        state = db.execute("SELECT state FROM requests WHERE id = ?", (number,)).fetchone()["state"]
+        if state != "queued":
+            return report(db, number)
+        if not told:
+            report(db, number)
+            sys.stdout.flush()
+            told = True
+        left = deadline - time.monotonic()
+        if left <= 0:
+            print("Still queued. Your place is kept.")
+            return TIMED_OUT
+        events = queue.control(None, 16, min(HEARTBEAT, left))
+
+
+def by_token(db, token):
+    row = db.execute("SELECT * FROM requests WHERE token_hash = ?", (digest(token),)).fetchone()
+    if row is None:
+        raise Stop("Unknown token. Nothing changed.")
+    if row["state"] not in ("held", "released"):
+        raise Stop("#%d ended (%s: %s). You no longer hold %s. Nothing changed."
+                   % (row["id"], row["state"], row["note"], label(row)), ENDED)
+    return row
+
+
+def release(db, args):
+    with Change(db):
+        row = by_token(db, args.token)
+        if row["state"] == "released":
+            print("Already released #%d. Nothing changed." % row["id"])
+            return OK
+        finish(db, row, "released")
+    print("RELEASED #%d %s %s after running %s" % (row["id"], row["ticket"], label(row), age(time.time() - row["granted"])))
+    if row["kind"] == "iphone" and not row["installed"]:
+        print("No install was recorded, so the phone's build now shows as unknown.")
+    settle(db)
+    return OK
+
+
+def installed(db, args):
+    sha = commit(args.rev)
+    with Change(db):
+        row = by_token(db, args.token)
+        if row["state"] != "held" or row["kind"] != "iphone":
+            raise Stop("That token doesn't hold the iPhone. Nothing changed.")
+        db.execute("UPDATE phone SET revision = ?, ticket = ?, at = ?", (sha, row["ticket"], time.time()))
+        db.execute("UPDATE requests SET installed = 1, revision = ? WHERE id = ?", (sha, row["id"]))
+    print("RECORDED %s on the iPhone for %s" % (sha, row["ticket"]))
+    return OK
+
+
+def cancel(db, args):
+    owner, (kind, path) = caller(db, args.pass_file), args.resource
+    with Change(db):
+        row = find_open(db, args.ticket, owner, kind, path)
+        if row and row["state"] == "held":
+            raise Stop("#%d is already yours. Use `release <token>`; `request` shows the token again." % row["id"])
+        if not row:
+            print("Nothing waiting to cancel.")
+            return OK
+        finish(db, row, "cancelled", "cancelled by owner")
+    settle(db)
+    print("CANCELLED #%d" % row["id"])
+    return OK
+
+
+def snapshot():
+    """The `status --json` contract, version 1. It only reads: nothing is created, changed, granted or woken."""
+    result = {"schema_version": 1, "generated_at": stamp(time.time()), "queue": "ready", "message": None,
+              "thresholds": {"old_run_seconds": OLD_RUN, "old_wait_seconds": OLD_WAIT, "idle_seconds": IDLE},
+              "resources": [], "phone": {"revision": None, "ticket": None, "recorded_at": None}}
+
+    def without_data(queue, message, in_use=None, is_open=None):
+        blank = {"capacity": None, "in_use": in_use, "open": is_open, "note": None, "holders": [], "queue": []}
+        return dict(result, queue=queue, message=message, resources=[dict({"kind": kind}, **blank) for kind in KINDS])
+
+    if not os.path.exists(DATABASE):
+        return without_data("not_created", "Nobody has used the queue yet.", 0, False)
+    try:
+        db = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(DATABASE), uri=True, timeout=5, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
+            return without_data("unavailable", "Another version of device-queue wrote this queue.")
+        resources = db.execute("SELECT * FROM resources").fetchall()
+        rows, phone = open_requests(db), db.execute("SELECT * FROM phone").fetchone()
+        db.close()
+    except sqlite3.Error as error:
+        return without_data("unavailable", str(error))
+    now, owners, deadline = time.time(), {}, time.monotonic() + 5
+    for row in rows:
+        owner = (row["address"], row["born"], row["pid"], row["pid_start"])
+        owners[owner] = owners.get(owner) or check(row, max(0.01, deadline - time.monotonic()))
+    for resource in sorted(resources, key=lambda r: KINDS.index(r["kind"])):
+        mine = [r for r in rows if r["kind"] == resource["kind"]]
+        held, queued = [[r for r in mine if r["state"] == state] for state in ("held", "queued")]
+        result["resources"].append({
+            "kind": resource["kind"], "capacity": resource["capacity"], "in_use": len(held),
+            "open": bool(resource["open"]), "note": resource["note"],
+            "holders": [describe(r, None, owners, now) for r in sorted(held, key=lambda r: r["slot"])],
+            "queue": [describe(r, place, owners, now) for place, r in enumerate(queued, 1)]})
+    result["phone"] = {"revision": phone["revision"], "ticket": phone["ticket"], "recorded_at": stamp(phone["at"])}
+    return result
+
+
+def describe(row, place, owners, now):
+    owner, activity, seconds = owners[row["address"], row["born"], row["pid"], row["pid_start"]]
+    holding = row["state"] == "held"
+    waited = max(0, int((row["granted"] or now) - row["asked"]))
+    ran = max(0, int(now - row["granted"])) if holding else None
+    old = ran > OLD_RUN if holding else waited > OLD_WAIT
+    stuck = []
+    if owner != "live":
+        stuck.append("quarantined" if holding and owner == "gone" else "owner_unconfirmed")
+    elif holding and activity != "working" and (seconds or 0) > IDLE:
+        stuck.append("owner_idle")
+    if holding and not row["collected"] and ran > 60:
+        stuck.append("token_not_collected")
+    slot = None
+    if holding:
+        slot = label(row) if row["path"] else "%s-%d" % (row["kind"], row["slot"])
+    return {"id": row["id"], "slot": slot,
+            "ticket": row["ticket"], "terminal": row["address"], "state": row["state"], "place": place,
+            "revision": row["revision"], "path": row["path"] or None, "asked_at": stamp(row["asked"]),
+            "granted_at": stamp(row["granted"]), "wait_seconds": waited, "run_seconds": ran, "old": old,
+            "stuck": bool(stuck), "flags": ["old"] * old + stuck, "owner": owner, "activity": activity,
+            "activity_seconds": seconds, "adopted": bool(row["adopted"])}
+
+
+def stamp(seconds):
+    return seconds and datetime.datetime.fromtimestamp(int(seconds), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def status(args):
+    view = snapshot()
+    code = UNSURE if view["queue"] == "unavailable" else OK
+    if args.json:
+        print(json.dumps(view, indent=2))
+        return code
+    if TEST_DIR:
+        print("TEST QUEUE %s" % STATE)
+    if view["message"]:
+        print(view["message"])
+        return code
+    for resource in view["resources"]:
+        kind = resource["kind"]
+        title = {"sim": "SIMULATORS", "iphone": "IPHONE", "cloud": "CLOUD", "path": "FOLDERS"}[kind]
+        limit = "?" if resource["capacity"] is None else resource["capacity"]
+        room = "" if kind == "path" else "/%s" % limit
+        note = ": " + resource["note"] if resource["note"] else ""
+        print("%s  %d%s in use%s" % (title, resource["in_use"], room, "" if resource["open"] else "  PAUSED" + note))
+        if kind == "iphone":
+            print("  build on phone: %s%s" % (view["phone"]["revision"] or "unknown",
+                                              "  (%s)" % view["phone"]["ticket"] if view["phone"]["ticket"] else ""))
+        for row in resource["holders"] + resource["queue"]:
+            times = "waiting " + age(row["wait_seconds"])
+            if row["state"] == "held":
+                times = "running %s, waited %s" % (age(row["run_seconds"]), age(row["wait_seconds"]))
+            notes = [flag.replace("_", " ").upper() for flag in row["flags"]] + ["adopted"] * row["adopted"]
+            if row["activity"] and row["activity"] != "working":
+                notes.append("agent %s %s" % (row["activity"].replace("_", " "), age(row["activity_seconds"] or 0)))
+            position = "folder" if row["path"] else row["slot"]
+            if row["place"]:
+                position = "queue %d" % row["place"]
+            print("  %-9s #%-3d %-7s %-5s %s%s%s" % (
+                position, row["id"],
+                row["ticket"], row["terminal"], times, "".join("  " + x for x in (row["path"], row["revision"]) if x),
+                "  [" + "; ".join(notes) + "]" if notes else ""))
+    return code
+
+
+def log(db, args):
+    print("%-5s %-7s %-6s %-8s %-7s %-7s %s" % ("#", "ticket", "owner", "slot", "waited", "ran", "result"))
+    for row in db.execute("SELECT * FROM requests WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT ?", (args.count,)):
+        print("%-5d %-7s %-6s %-8s %-7s %-7s %s" % (
+            row["id"], row["ticket"], row["address"], row["kind"], age((row["granted"] or row["ended"]) - row["asked"]),
+            age(row["ended"] - row["granted"]) if row["granted"] else "-",
+            row["state"] + (" (%s)" % row["note"] if row["note"] else "")))
+    return OK
+
+
+# --- Coordinator commands ----------------------------------------------------
+
+def adopt(db, args):
+    owner, (kind, path) = owner_of(args.terminal), args.resource
+    revision = commit(args.rev) if args.rev else None
+    if kind == "iphone" and not revision:
+        raise Stop("The iPhone needs --rev <commit being tested>.")
+    with Change(db):
+        resource = db.execute("SELECT * FROM resources WHERE kind = ?", (kind,)).fetchone()
+        if resource["open"]:
+            raise Stop("Pause %s first, so nothing is granted meanwhile." % kind)
+        row = find_open(db, args.ticket, owner, kind, path)
+        if row and row["state"] == "held":
+            print("Already held as #%d. Nothing changed." % row["id"])
+            return OK
+        number = row["id"] if row else enqueue(db, args.ticket, owner, kind, path, revision)
+        db.execute("UPDATE requests SET revision = COALESCE(?, revision) WHERE id = ?", (revision, number))
+        row = db.execute("SELECT * FROM requests WHERE id = ?", (number,)).fetchone()
+        holders = [r for r in open_requests(db, kind) if r["state"] == "held"]
+        if in_the_way(row, holders) >= (resource["capacity"] or 0):
+            raise Stop("No room for that next to the holders in `status`. Nothing changed. Leave %s paused until "
+                       "the real use fits." % kind)
+        give(db, row, adopted=True)
+    print("ADOPTED #%d. %s gets its token by running `request %s ...` itself." % (number, args.terminal, args.ticket))
+    return OK
+
+
+def issue_pass(db, args):
+    """Write a private file and show only its path. The random name means its reader was told about it."""
+    owner, new = owner_of(args.terminal), secrets.token_urlsafe(18)
+    folder = os.path.join(STATE, "passes")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    path = os.path.join(folder, "%s-%s" % (owner["address"], secrets.token_hex(6)))
+    with Change(db):
+        db.execute("INSERT OR REPLACE INTO passes VALUES (?, ?, ?)", (owner["address"], owner["born"], digest(new)))
+        for name in os.listdir(folder):  # earlier passes for this address, which no longer work
+            if name.startswith(owner["address"] + "-"):
+                os.remove(os.path.join(folder, name))
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+            file.write(new)
+    print(path)
+    return OK
+
+
+def set_open(db, args):
+    with Change(db):
+        if args.command == "open":
+            limit = db.execute("SELECT capacity FROM resources WHERE kind = ?", (args.kind,)).fetchone()["capacity"]
+            if limit is None:
+                raise Stop("Set how many fit first: capacity %s <number>." % args.kind)
+            holders = [r for r in open_requests(db, args.kind) if r["state"] == "held"]
+            if any(in_the_way(row, holders) >= max(limit, 1) for row in holders):
+                raise Stop("More holders than %s has room for. It stays paused until they release." % args.kind)
+        db.execute("UPDATE resources SET open = ?, note = ? WHERE kind = ?",
+                   (args.command == "open", getattr(args, "reason", None), args.kind))
+    settle(db)
+    print("%s is %s" % (args.kind, "open" if args.command == "open" else "paused. Current holders keep their slots."))
+    return OK
+
+
+def capacity(db, args):
+    if args.count < 0 or args.kind == "sim" and args.count > 2:
+        raise Stop("Use 0 or more, and at most 2 for sim.")
+    with Change(db):
+        db.execute("UPDATE resources SET capacity = ? WHERE kind = ?", (args.count, args.kind))
+    settle(db)
+    print("%s capacity is %d. Current holders keep their slots." % (args.kind, args.count))
+    return OK
+
+
+def revoke(db, args):
+    row = db.execute("SELECT * FROM requests WHERE id = ?", (args.number,)).fetchone()
+    if row is None or row["state"] not in ("queued", "held"):
+        raise Stop("#%d isn't open." % args.number)
+    if row["state"] == "held" and not args.stopped:
+        raise Stop("%s holds this and its work may still be running (terminal: %s). Ask it to release. If you checked that "
+                   "its builds, runs and device use have stopped, add --stopped." % (row["address"], check(row)[0]))
+    with Change(db):
+        if not finish(db, row, "revoked", args.reason):
+            raise Stop("#%d changed while you were checking. Nothing changed." % row["id"])
+    settle(db)
+    print("REVOKED #%d %s %s" % (row["id"], row["ticket"], label(row)))
+    return OK
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="device-queue", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
+
+    def add(name, run, text):
+        command = commands.add_parser(name, help=text, description=text)
+        command.set_defaults(run=run)
+        return command
+
+    def add_slot(command):
+        command.add_argument("ticket", type=ticket_name)
+        command.add_argument("resource", type=resource_name, help="sim, iphone, cloud or path:<folder>")
+
+    def add_pass(command):
+        command.add_argument("--pass-file", metavar="PATH", help="for Codex agents: the private file from the coordinator")
+
+    add("status", None, "show slots, holders, queue and ages; changes nothing").add_argument("--json", action="store_true")
+    add("log", log, "show finished requests, with wait and run time").add_argument("count", type=int, nargs="?", default=20)
+    command = add("request", request, "ask for a slot, or show the one you already have")
+    add_slot(command)
+    command.add_argument("--rev", help="commit under test, required for iphone")
+    command.add_argument("--wait", action="store_true", help="return when the slot is yours")
+    add_pass(command)
+    command.add_argument("--timeout", type=float, metavar="SECONDS", help="with --wait: stop waiting, keep your place")
+    add("release", release, "give your slot back").add_argument("token")
+    command = add("installed", installed, "record the commit now on the iPhone")
+    command.add_argument("token")
+    command.add_argument("--rev", required=True)
+    command = add("cancel", cancel, "leave the queue")
+    add_slot(command)
+    add_pass(command)
+    command = add("adopt", adopt, "coordinator: record someone already using a paused resource")
+    add_slot(command)
+    command.add_argument("--terminal", required=True)
+    command.add_argument("--rev")
+    command = add("pass", issue_pass, "coordinator: make a private file that lets a Codex terminal prove who it is")
+    command.add_argument("terminal")
+    add("open", set_open, "coordinator: start granting").add_argument("kind", choices=KINDS)
+    command = add("pause", set_open, "coordinator: stop granting; holders keep their slots")
+    command.add_argument("kind", choices=KINDS)
+    command.add_argument("reason", nargs="?")
+    command = add("capacity", capacity, "coordinator: set how many cloud runs or simulators fit")
+    command.add_argument("kind", choices=["sim", "cloud"])
+    command.add_argument("count", type=int)
+    command = add("revoke", revoke, "coordinator: end a stuck request")
+    command.add_argument("number", type=int, help="the # in status")
+    command.add_argument("--reason", required=True)
+    command.add_argument("--stopped", action="store_true", help="you checked that its builds, runs and device use have stopped")
+    args = parser.parse_args()
+    try:
+        return status(args) if args.command == "status" else args.run(connect(), args)
+    except Stop as stop:
+        print("device-queue: %s" % stop, file=sys.stderr)
+        return stop.code
+    except sqlite3.Error as error:
+        print("device-queue: can't use %s (%s). It was left as it is." % (STATE, error), file=sys.stderr)
+        return UNSURE
+    except KeyboardInterrupt:
+        print("\nStopped waiting. Your place is kept.", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
