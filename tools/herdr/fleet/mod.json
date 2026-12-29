@@ -1,0 +1,12 @@
+{
+  "title": "Fleet",
+  "place": "none",
+  "palette": [
+    {
+      "title": "Open Fleet",
+      "command": "tab.new",
+      "args": { "name": "Fleet", "mod": "fleet" },
+      "words": "agents status sim device queue iphone ichido"
+    }
+  ]
+}
