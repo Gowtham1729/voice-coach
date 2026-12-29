@@ -84,10 +84,12 @@ struct TranscribeButton: View {
   @EnvironmentObject private var model: AppModel
   let take: PracticeSession
   let session: CoachingSession
+  var title: String?
 
   /// Names the language when it isn't the practice's own.
-  private var title: String {
-    model.isSwitchingLanguage(of: session)
+  private var action: String {
+    if let title { return title }
+    return model.isSwitchingLanguage(of: session)
       ? "Transcribe in \(model.settingsLanguage)" : "Retry transcription"
   }
 
@@ -101,7 +103,7 @@ struct TranscribeButton: View {
     } else {
       switch model.systemTranscriptionStatus {
       case .ready:
-        TextButton(title: title, symbol: "arrow.clockwise") {
+        TextButton(title: action, symbol: "arrow.clockwise") {
           app.player.stop()
           model.retranscribe(
             take, sessionID: session.id, isReference: session.mimicReference?.take.id == take.id)

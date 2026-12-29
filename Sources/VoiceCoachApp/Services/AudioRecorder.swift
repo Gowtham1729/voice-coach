@@ -12,8 +12,9 @@ protocol AudioRecording: AnyObject {
   func stop()
   func peakLevel() -> Float
   func play(url: URL, from time: TimeInterval) throws
-  /// Plays one part of a file and finishes at its end.
-  func play(url: URL, from start: TimeInterval, to end: TimeInterval) throws
+  /// Plays one part of a file after a moment of silence, and finishes at its end.
+  func play(url: URL, from start: TimeInterval, to end: TimeInterval, after silence: TimeInterval)
+    throws
   func pausePlayback()
   func stopPlayback()
   func seek(to time: TimeInterval)
@@ -39,7 +40,9 @@ extension AudioRecording {
     set {}
   }
   func releaseSession() {}
-  func play(url: URL, from start: TimeInterval, to end: TimeInterval) throws {
+  func play(url: URL, from start: TimeInterval, to end: TimeInterval, after silence: TimeInterval)
+    throws
+  {
     try play(url: url, from: start)
   }
 
@@ -128,10 +131,12 @@ final class AudioRecorder: NSObject, AudioRecording, AVAudioRecorderDelegate, AV
         false, options: .notifyOthersOnDeactivation)
     }
 
-    func play(url: URL, from start: TimeInterval, to end: TimeInterval) throws {
+    func play(
+      url: URL, from start: TimeInterval, to end: TimeInterval, after silence: TimeInterval
+    ) throws {
       try activateSession(recording: false)
       stopPlayback()
-      let part = try PartPlayer(url: url, from: start, to: end)
+      let part = try PartPlayer(url: url, from: start, to: end, after: silence)
       part.onFinished = { [weak self] in self?.onPlaybackFinished?() }
       part.onOutputLost = { [weak self] in self?.stopForSystem() }
       try part.play()

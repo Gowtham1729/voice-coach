@@ -72,9 +72,11 @@ On iPhone, **Practice** is the activity and **Recording** is the learner’s sav
 | Suggested phrases | Phrases recognized in the clip. They never change the selection by themselves. **Your selection** brings back the range set by hand. |
 | Create practice | Saves the selected part of a clip and opens the practice. Its cue is “Only the selection is saved.” It is the last step, so ask nothing after it. |
 | No recordings yet | Stands in for the list under **Recordings** until the first one is saved. Says nothing else, because **Record** is right below it. |
-| Recording 2 details | One recording with its reference, transcript and charts. |
-| Compare | **Words**, **Pitch**, **Timing** and **Emphasis** for the reference and that recording. On every recording of a practice with a reference, and in its details. When they can’t be compared, tapping it says why in one sentence that names the clip and never its words. |
-| Compare “Friday” | Plays one word in two clips, the reference or earlier recording first. Always name the word. |
+| Recording 2 | One recording: its words, its charts beside the reference, and one player. **More** has Measurements, Share… and Delete recording…. |
+| Reference / Recording 2 | The voice to listen to, in the player. The words on screen belong to it. |
+| Compare | **Words**, **Pitch**, **Timing** and **Emphasis** at the top of a recording that has a reference. The views need no title. When the clips can’t be compared, one sentence there says why. It names the clip and never its words. |
+| Compare “Friday” | Plays one word in two clips, the reference or earlier recording first. Always name the word. When the transcripts differ, the button names both: “Thursday” then “Tuesday”. |
+| Use as reference… | Makes a new practice from a recording. Hold the recording in Practice, or use Practice’s **More**. |
 | Keep for 24 hours / Delete full clip… | Asked only when someone leaves a clip before creating a practice. |
 | Stopped early | A recording that a call or leaving the app ended. |
 

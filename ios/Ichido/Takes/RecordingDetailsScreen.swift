@@ -2,244 +2,156 @@ import SwiftUI
 import VoiceCoachCore
 import VoiceCoachSession
 
-/// One recording: its sound next to the reference, one useful thing about it, its words and its
-/// numbers. Everything opened from here stays with this recording.
+/// One recording. Its words, and the charts next to its reference, share one player at the bottom.
+/// Everything opened from here stays with this recording.
 struct RecordingDetailsScreen: View {
   @Environment(AppState.self) private var app
-  @EnvironmentObject private var model: AppModel
+  @Environment(\.dynamicTypeSize) private var size
   let id: UUID
-  @State private var plot = AnalysisPlot.pitch
+
+  var body: some View {
+    if let session = app.session, let take = session.takes.first(where: { $0.id == id }),
+      let listening = app.listening, listening.id == id
+    {
+      let data = listening.data
+      page(listening, data: data, take: take, session: session)
+        .safeAreaInset(edge: .top, spacing: 0) {
+          if data != nil { viewPicker(listening) }
+        }
+        .recordingPage(listening, take: take, session: session, title: session.name(of: id))
+        .onChange(of: data == nil, initial: true) {
+          if data == nil { listening.view = .words } else { listening.open() }
+        }
+    }
+  }
+
+  @ViewBuilder
+  private func page(
+    _ listening: RecordingListening, data: ComparisonData?, take: PracticeSession,
+    session: CoachingSession
+  ) -> some View {
+    switch listening.view {
+    case .timing where data != nil, .emphasis where data != nil:
+      if let data {
+        CompareBars(
+          kind: listening.view == .timing ? .timing : .emphasis, data: data, listening: listening)
+      }
+    case .pitch where data != nil:
+      if let data {
+        CenteredPage { ComparePitch(data: data, listening: listening) }
+      }
+    default:
+      RecordingWords(listening: listening, take: take, session: session, data: data)
+    }
+  }
+
+  private func viewPicker(_ listening: RecordingListening) -> some View {
+    @Bindable var listening = listening
+    let picker = Picker("Compare", selection: $listening.view) {
+      ForEach(CompareView.allCases) { Text($0.rawValue).tag($0) }
+    }
+    return Group {
+      if size.isAccessibilitySize {
+        picker.pickerStyle(.menu).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      } else {
+        picker.pickerStyle(.segmented).controlSize(.large)
+      }
+    }
+    .padding(.horizontal, Phone.margin)
+    .padding(.vertical, 6)
+    .frame(maxWidth: 640)
+    .frame(maxWidth: .infinity)
+    .background(Studio.background)
+  }
+}
+
+/// Content that sits in the middle of the page while it is short, and scrolls when it isn't.
+struct CenteredPage<Content: View>: View {
+  @ViewBuilder let content: Content
+  @State private var height: CGFloat = 0
+
+  var body: some View {
+    ScrollView {
+      content
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity, minHeight: height)
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .onGeometryChange(for: CGFloat.self) {
+      $0.size.height
+    } action: {
+      height = $0
+    }
+    .background(Studio.background)
+  }
+}
+
+// MARK: - What both screens of a recording share
+
+extension View {
+  /// The player, the menu and the title around the content of one recording.
+  func recordingPage(
+    _ listening: RecordingListening, take: PracticeSession, session: CoachingSession,
+    title: String, isMeasurements: Bool = false
+  ) -> some View {
+    safeAreaInset(edge: .bottom, spacing: 0) {
+      RecordingPlayer(listening: listening, showsLines: !isMeasurements && listening.view == .pitch)
+    }
+    .background(Studio.background)
+    .navigationTitle(title)
+    .navigationBarTitleDisplayMode(.inline)
+    .modifier(
+      RecordingMenu(
+        listening: listening, take: take, session: session, isMeasurements: isMeasurements))
+  }
+}
+
+private struct RecordingMenu: ViewModifier {
+  @Environment(AppState.self) private var app
+  @EnvironmentObject private var model: AppModel
+  let listening: RecordingListening
+  let take: PracticeSession
+  let session: CoachingSession
+  let isMeasurements: Bool
   @State private var shares = false
   @State private var asksDelete = false
 
-  var body: some View {
-    if let session = app.session, let take = session.takes.first(where: { $0.id == id }) {
-      let clip = SoundClip(take: take, in: session)
-      CardPage {
-        tracks(clip, session)
-        if session.isPartial(id) {
-          NoticeCard(
-            symbol: "info.circle", title: nil,
-            text: "This recording stopped early, so it isn’t compared.")
-        }
-        InsightCard(take: take, session: session)
-        TranscriptCard(title: "Transcript", recording: take, session: session)
-        TakePlots(recording: take, plot: $plot).card()
-        VStack(spacing: 0) {
-          LinkRow(title: "Measurements", symbol: "slider.horizontal.3") {
-            app.path.append(.measurements(id))
-          }
-          Divider()
-          LinkRow(title: "Share…", symbol: "square.and.arrow.up") { shares = true }
-        }
-        .card(padding: 12)
-      }
-      .navigationTitle("\(clip.name) details")
+  func body(content: Content) -> some View {
+    content
       .toolbar {
-        ToolbarItem(placement: .topBarTrailing) { menu(take, clip, session) }
+        ToolbarItem(placement: .topBarTrailing) {
+          Menu("More", systemImage: "ellipsis") {
+            if !isMeasurements {
+              Button("Measurements", systemImage: "slider.horizontal.3") {
+                app.path.append(.measurements(take.id))
+              }
+            }
+            Button("Share…", systemImage: "square.and.arrow.up") {
+              app.player.endPreview()
+              app.player.pause()
+              shares = true
+            }
+            Divider()
+            Button("Delete recording…", systemImage: "trash", role: .destructive) {
+              asksDelete = true
+            }
+            .tint(Phone.recordText)
+            .disabled(!model.canModifySession(session.id))
+          }
+        }
       }
-      .sheet(isPresented: $shares) { ShareTakeSheet(take: take, session: session, plot: plot) }
+      .sheet(isPresented: $shares) {
+        ShareTakeSheet(
+          take: take, session: session, plot: listening.plot, comparison: comparison)
+      }
       .deleteTakeQuestion(isPresented: $asksDelete, take: take, session: session)
-    }
   }
 
-  private func tracks(_ clip: SoundClip, _ session: CoachingSession) -> some View {
-    VStack(spacing: 10) {
-      if let reference = session.mimicReference {
-        TrackRow(clip: SoundClip(reference: reference))
-        Divider()
-      }
-      TrackRow(clip: clip)
-      if session.mimicReference != nil { CompareButton(id: id) }
-    }
-    .card()
-  }
-
-  private func menu(
-    _ take: PracticeSession, _ clip: SoundClip, _ session: CoachingSession
-  ) -> some View {
-    Menu("More", systemImage: "ellipsis") {
-      Button("Share…", systemImage: "square.and.arrow.up") { shares = true }
-      Button("Full player", systemImage: "waveform") { app.openPlayback(clip) }
-        .disabled(!clip.isAvailable)
-      // Choosing a phrase shows the words, so this waits until they are shown again.
-      if !session.hidesWords {
-        Button("Use as reference…", systemImage: "quote.bubble") {
-          app.player.stop()
-          model.useAsMimicReference(take)
-        }
-        .disabled(!model.canRecordTake || !clip.isAvailable)
-      }
-      Button("Delete recording…", systemImage: "trash", role: .destructive) { asksDelete = true }
-        .tint(Phone.recordText)
-        .disabled(!model.canModifySession(session.id))
-    }
-  }
-}
-
-/// Recognized text of one recording, with copy and a careful way to replace it.
-struct TranscriptCard: View {
-  @Environment(AppState.self) private var app
-  @EnvironmentObject private var model: AppModel
-  let title: String
-  let recording: PracticeSession
-  let session: CoachingSession
-  @State private var copied = false
-  @State private var asksReplace = false
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Eyebrow(title)
-      if session.hidesWords {
-        Text("Words are hidden in this practice.").foregroundStyle(Studio.secondary)
-      } else if let text = recording.transcription?.text {
-        Text(text).font(.title3.weight(.medium)).textSelection(.enabled)
-        if model.isAnalyzing {
-          HStack(spacing: 10) {
-            ProgressView()
-            Text("Transcribing…").foregroundStyle(Studio.secondary)
-          }
-          .frame(minHeight: 44)
-        } else {
-          actions(text)
-        }
-      } else {
-        Text("No transcript").font(.title3.weight(.medium))
-        TranscribeButton(take: recording, session: session)
-      }
-    }
-    .card()
-    .alert("Transcribe \(name) again?", isPresented: $asksReplace) {
-      Button("Transcribe again") {
-        app.player.stop()
-        model.retranscribe(recording, sessionID: session.id, isReference: isReference)
-      }
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      Text(question)
-    }
-  }
-
-  private var name: String {
-    isReference ? "the reference" : session.name(of: recording.id)
-  }
-
-  /// The language in Settings is used, so a practice made in the wrong one can be corrected.
-  private var question: String {
-    let text = recording.transcription?.text.prefix(120) ?? ""
-    var parts = [
-      "Ichido listens again in \(model.settingsLanguage) and replaces this text: “\(text)”"
-    ]
-    if isReference { parts.append("Word comparisons will change too.") }
-    if model.isSwitchingLanguage(of: session) {
-      parts.append("Later recordings in this practice will also use \(model.settingsLanguage).")
-    }
-    return parts.joined(separator: " ")
-  }
-
-  private var isReference: Bool { session.mimicReference?.take.id == recording.id }
-
-  private var copyLabel: String {
-    if isReference { return copied ? "Copied reference transcript" : "Copy reference transcript" }
-    return copied ? "Copied transcript" : "Copy transcript"
-  }
-
-  private func actions(_ text: String) -> some View {
-    Spread {
-      TextButton(title: copied ? "Copied" : "Copy", symbol: copied ? "checkmark" : "doc.on.doc") {
-        Platform.copy(text)
-        copied = true
-        Task {
-          try? await Task.sleep(for: .seconds(2))
-          copied = false
-        }
-      }
-      .accessibilityLabel(copyLabel)
-      Spacer(minLength: 0)
-      if model.systemTranscriptionStatus.isReady {
-        TextButton(title: "Transcribe again", symbol: "arrow.clockwise") { asksReplace = true }
-          .accessibilityLabel(isReference ? "Transcribe reference again" : "Transcribe again")
-      }
-    }
-  }
-}
-
-/// The words of the reference, which can be long, copied or recognized wrongly.
-struct ReferenceTranscriptScreen: View {
-  @Environment(AppState.self) private var app
-
-  var body: some View {
-    CardPage {
-      if let session = app.session, let reference = session.mimicReference {
-        TranscriptCard(title: "Reference", recording: reference.take, session: session)
-      }
-    }
-    .navigationTitle("Transcript")
-  }
-}
-
-/// Numbers with a plain sentence each. They describe a take and never grade it.
-struct MeasurementsScreen: View {
-  @Environment(AppState.self) private var app
-  let id: UUID
-
-  var body: some View {
-    if let take = app.recording(id) {
-      let metrics = take.result.metrics
-      StudioList {
-        Section {
-          measurement(
-            "Typical pitch", metrics.medianPitchHz.map { "\(Int($0.rounded())) Hz" },
-            "The middle of your pitch in this recording.")
-          measurement(
-            "Pitch range", metrics.pitchRangeSemitones.map { "\(number($0)) semitones" },
-            "How far your voice moved between low and high.")
-          measurement(
-            "Pauses", "\(metrics.internalPauseCount)",
-            metrics.internalPauseCount == 0
-              ? "No pauses between your first and last word."
-              : "\(Int(metrics.meanInternalPauseMs.rounded())) ms on average.")
-          measurement(
-            "Loudness at phrase end", "\(Phone.signed(metrics.phraseDecayDB)) dB",
-            "The end of the phrase compared with its start.")
-          measurement(
-            "Average loudness", "\(number(metrics.meanLoudnessDBFS)) dBFS",
-            "The level in the recording. It also depends on your distance from the microphone.")
-        } header: {
-          Eyebrow(app.clip(id)?.name ?? "")
-        }
-        Section {
-          DisclosureGroup("Advanced") {
-            measurement(
-              "Harmonics-to-noise ratio", metrics.hnrDB.map { "\(number($0)) dB" },
-              "Compares the regular part of your voice with the noisy part, such as breath. Room noise changes it too."
-            )
-          }
-        } footer: {
-          Footnote("These numbers describe one recording. They don’t grade your speech.")
-        }
-      }
-      .navigationTitle("Measurements")
-      .navigationBarTitleDisplayMode(.inline)
-    }
-  }
-
-  private func measurement(_ title: String, _ value: String?, _ text: String) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Spread {
-        Text(title).fontWeight(.medium)
-        Spacer(minLength: 8)
-        Text(value ?? "Not measured").monospacedDigit()
-          .foregroundStyle(value == nil ? Studio.secondary : Studio.ink)
-      }
-      Text(text).font(.subheadline).foregroundStyle(Studio.secondary)
-    }
-    .fixedSize(horizontal: false, vertical: true)
-    .padding(.vertical, 4)
-    .accessibilityElement(children: .combine)
-  }
-
-  private func number(_ value: Double) -> String {
-    value.formatted(.number.precision(.fractionLength(1)))
+  /// The chart on screen is the one to share.
+  private var comparison: ComparisonChart? {
+    guard !isMeasurements, listening.view != .words, let data = listening.data else { return nil }
+    return ComparisonChart(
+      view: listening.view, data: data, name: session.name(of: take.id),
+      word: listening.word(in: data))
   }
 }

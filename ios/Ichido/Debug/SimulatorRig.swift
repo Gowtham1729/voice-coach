@@ -74,15 +74,28 @@
       if let route = route(environment["ICHIDO_RIG_SCREEN"], take: take?.id) {
         app.path.append(route)
       }
+      show(environment, in: app)
+    }
+
+    /// The voice and view to start on: `ICHIDO_RIG_VOICE=reference`, `ICHIDO_RIG_VIEW=pitch`,
+    /// `ICHIDO_RIG_EXPANDED=1`.
+    private static func show(_ environment: [String: String], in app: AppState) {
+      guard let listening = app.listening else { return }
+      if environment["ICHIDO_RIG_VOICE"] == "reference" { listening.listen(to: .reference) }
+      if let view = CompareView.allCases.first(where: {
+        $0.rawValue.lowercased() == environment["ICHIDO_RIG_VIEW"]
+      }), listening.data != nil {
+        listening.view = view
+      }
+      listening.isExpanded = environment["ICHIDO_RIG_EXPANDED"] == "1"
+      listening.showsReadings = environment["ICHIDO_RIG_READINGS"] == "1"
     }
 
     private static func route(_ name: String?, take: UUID?) -> Route? {
-      let word = environment["ICHIDO_RIG_WORD"].flatMap(Int.init)
       switch name {
       case "details": return take.map(Route.details)
       case "measurements": return take.map(Route.measurements)
-      case "playback": return take.map { .playback($0, recording: $0) }
-      case "compare": return take.map { .compare($0, word: word) }
+      case "reference-player": return .referencePlayer
       case "transcript": return .referenceTranscript
       case "line": return .writeLine
       case "audio-intro": return .deviceAudioIntro
@@ -191,8 +204,10 @@
       set { speaker.playbackRate = newValue }
     }
     func play(url: URL, from time: TimeInterval) throws { try speaker.play(url: url, from: time) }
-    func play(url: URL, from start: TimeInterval, to end: TimeInterval) throws {
-      try speaker.play(url: url, from: start, to: end)
+    func play(
+      url: URL, from start: TimeInterval, to end: TimeInterval, after silence: TimeInterval
+    ) throws {
+      try speaker.play(url: url, from: start, to: end, after: silence)
     }
     func pausePlayback() { speaker.pausePlayback() }
     func stopPlayback() { speaker.stopPlayback() }

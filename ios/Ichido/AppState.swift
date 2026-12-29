@@ -11,9 +11,7 @@ enum Route: Hashable {
   /// another one.
   case details(UUID)
   case measurements(UUID)
-  case compare(UUID, word: Int?)
-  /// The clip to play, and the recording it can be switched with.
-  case playback(UUID, recording: UUID?)
+  case referencePlayer
   case referenceTranscript
   /// Only for a line left unfinished in an earlier version.
   case writeLine
@@ -40,6 +38,8 @@ final class AppState {
 
   var path: [Route] = [] { didSet { pathChanged(from: oldValue) } }
   private(set) var practiceID: UUID?
+  /// The voice, word and view of the recording that was opened last.
+  private(set) var listening: RecordingListening?
   /// Set while the open practice has no library entry yet.
   private(set) var newPractice: NewPractice?
   private var lineRevision: String?
@@ -109,12 +109,17 @@ final class AppState {
     endUndo()
     advisedID = nil
     practiceID = nil
+    listening = nil
     lineRevision = nil
     newPractice = nil
   }
 
   private func pathChanged(from old: [Route]) {
-    if !staysOnSound(from: old) { player.stop() }
+    player.restsAtEnd = path.last?.recording != nil || path.last == .referencePlayer
+    if staysOnSound(from: old) { player.endPreview() } else { player.stop() }
+    if let id = path.last?.recording, old.last?.recording != id {
+      listening = RecordingListening(id: id, app: self)
+    }
     if old.contains(.practice), !path.contains(.practice) {
       leavePractice()
       model.close()
@@ -128,14 +133,10 @@ final class AppState {
   /// A full clip plays on, or stays paused, while the next screen shows it too: Practice shows
   /// them all, and the screens of a recording show it and the reference. A single word never does.
   private func staysOnSound(from old: [Route]) -> Bool {
-    guard let current = player.current, current.range == nil, let screen = path.last else {
-      return false
-    }
+    guard let clip = player.openClip, let screen = path.last else { return false }
     if screen == .practice { return old.contains(.practice) }
-    if let recording = screen.recording {
-      return current.clip.isReference || current.clip.id == recording
-    }
-    return screen.isPlayback
+    if let recording = screen.recording { return clip.isReference || clip.id == recording }
+    return screen == .referencePlayer && clip.isReference
   }
 
   /// Shared code moves to a new clip or a finished practice by setting its destination.
@@ -149,12 +150,6 @@ final class AppState {
       if let first = model.lastUsedMimicID { open(first) }
     default: break
     }
-  }
-
-  /// The full player of a recording or, from Practice, of the reference on its own.
-  func openPlayback(_ clip: SoundClip) {
-    player.open(clip)
-    path.append(.playback(clip.id, recording: clip.isReference ? nil : clip.id))
   }
 
   func setHidesWords(_ hides: Bool) {
@@ -309,6 +304,20 @@ final class AppState {
     withTransaction(still) { path = [.practice] }
   }
 
+  // MARK: - A new practice from a recording
+
+  /// Choosing a phrase shows the words, so this waits until they are shown again.
+  func canUseAsReference(_ take: PracticeSession) -> Bool {
+    guard let session, !session.hidesWords, model.canRecordTake else { return false }
+    return SoundClip(take: take, in: session).isAvailable
+  }
+
+  func useAsReference(_ take: PracticeSession) {
+    guard canUseAsReference(take) else { return }
+    player.stop()
+    model.useAsMimicReference(take)
+  }
+
   // MARK: - The insight
 
   func insight(for take: PracticeSession) -> PracticeInsight? {
@@ -334,12 +343,14 @@ final class AppState {
       referenceText: session?.mimicReference?.take.transcription?.text)
   }
 
-  func canUndo(_ skip: Skippable, for take: PracticeSession) -> Bool {
-    undo[skip] == skipKey(take)
+  /// The skip that can still be taken back on this recording.
+  func undoable(for take: PracticeSession) -> Skippable? {
+    [.check, .suggestion].first { undo[$0] == skipKey(take) }
   }
 
   func skip(_ skip: Skippable, for take: PracticeSession) {
-    player.stop()
+    player.endPreview()
+    player.pause()
     let key = skipKey(take)
     skipped[key, default: []].insert(skip)
     undo[skip] = key
@@ -433,15 +444,9 @@ extension Route {
   /// The recording a screen is about.
   var recording: UUID? {
     switch self {
-    case .details(let id), .measurements(let id), .compare(let id, _): id
-    case .playback(_, let id): id
+    case .details(let id), .measurements(let id): id
     default: nil
     }
-  }
-
-  fileprivate var isPlayback: Bool {
-    if case .playback = self { return true }
-    return false
   }
 }
 

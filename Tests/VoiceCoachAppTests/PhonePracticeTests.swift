@@ -23,7 +23,7 @@
     @Test("A full clip replaces a word preview and survives pausing and scrubbing")
     func fullPlayback() {
       let player = SoundPlayer(output: output)
-      player.toggle([.word(0.1...0.3, in: reference)], label: "selected-word")
+      player.preview([.part(0.1...0.3, in: reference)], label: "selected-word")
       #expect(!player.isPlaying(reference))
       player.toggle(reference)
       #expect(player.isPlaying(reference) && player.time == 0 && player.current?.range == nil)
@@ -43,8 +43,8 @@
     @Test("The two versions of a word play once in order, and Stop silences the rest")
     func pair() {
       let player = SoundPlayer(output: output)
-      let items = [SoundItem.word(0.5...0.8, in: reference), .word(0.6...0.9, in: take)]
-      player.toggle(items, label: "pair")
+      let items = [SoundItem.part(0.5...0.8, in: reference), .part(0.6...0.9, in: take)]
+      player.preview(items, label: "pair")
       #expect(player.next?.clip == take)
       output.finishPlayback()
       #expect(player.isPlaying && player.current?.clip == take)
@@ -52,7 +52,7 @@
       #expect(output.played == [reference.url, take.url])
       #expect(player.current == nil)
 
-      player.toggle(items, label: "pair")
+      player.preview(items, label: "pair")
       player.stop()
       output.finishPlayback()
       #expect(output.played.count == 3)
@@ -110,16 +110,86 @@
       #expect(output.playbackRate == 0.75)
       player.toggle(take)
       #expect(output.playbackRate == 1)
-      player.toggle([SoundItem(clip: reference), SoundItem(clip: take)], label: "pair")
+      player.preview([SoundItem(clip: reference), SoundItem(clip: take)], label: "pair")
       #expect(output.playbackRate == 1)
-      player.toggle([.word(0.5...0.8, in: reference)], label: "word")
+      player.preview([.part(0.5...0.8, in: reference)], label: "word")
       #expect(output.playbackRate == 1)
+    }
+
+    @Test("A word plays over the full clip, which waits at its own place")
+    func previewKeepsPlace() {
+      let player = SoundPlayer(output: output)
+      let pair = [SoundItem.part(0.5...0.8, in: reference), .part(0.6...0.9, in: take)]
+      player.toggle(take)
+      output.currentTime = 1.2
+      player.tick()
+      player.preview(pair, label: "pair")
+      #expect(player.isPreviewing && player.openClip == take && player.position(in: take) == 1.2)
+      output.finishPlayback()
+      output.currentTime = 0.7
+      player.tick()
+      #expect(player.current?.clip == take && player.position(in: take) == 1.2)
+      // The two voices are kept apart, and the first starts at once.
+      #expect(output.silences == [0, SoundPlayer.gap])
+      output.finishPlayback()
+      #expect(!player.isPlaying && player.isActive(take) && player.time == 1.2)
+      player.toggle(take)
+      #expect(output.startTimes.last == 1.2)
+
+      // The same button stops it, and the second voice never follows.
+      player.preview(pair, label: "pair")
+      player.preview(pair, label: "pair")
+      let count = output.played.count
+      output.finishPlayback()
+      #expect(!player.isPlaying && player.position(in: take) == 1.2)
+      #expect(output.played.count == count)
+
+      output.failPlayback = true
+      player.preview(pair, label: "pair")
+      #expect(!player.isPlaying && player.position(in: take) == 1.2)
+    }
+
+    @Test("Switching past the end of a shorter clip rests there until Replay")
+    func switchPastEnd() {
+      let player = SoundPlayer(output: output)
+      player.restsAtEnd = true
+      for target in [reference.duration, reference.duration + 0.5] {
+        player.toggle(take)
+        output.currentTime = 2.4
+        player.tick()
+        let count = output.played.count
+        player.switchTo(reference, at: target)
+        #expect(!player.isPlaying && output.played.count == count)
+        #expect(player.position(in: reference) == reference.duration)
+        player.toggle(reference)
+        #expect(player.isPlaying && output.startTimes.last == 0)
+      }
+      // In the middle it goes on, and a paused clip stays paused.
+      player.switchTo(take, at: 1.2)
+      #expect(player.isPlaying(take) && output.startTimes.last == 1.2)
+      player.pause()
+      player.switchTo(reference, at: 0.6)
+      #expect(!player.isPlaying && player.position(in: reference) == 0.6)
+    }
+
+    @Test("A clip that ended stays open to replay where its screen asks for that")
+    func restsAtEnd() {
+      let player = SoundPlayer(output: output)
+      player.restsAtEnd = true
+      player.toggle(take)
+      output.finishPlayback()
+      #expect(!player.isPlaying && player.position(in: take) == take.duration)
+      player.toggle(take)
+      #expect(player.isPlaying && output.startTimes.last == 0)
+      player.preview([.part(0.5...0.8, in: take)], label: "word")
+      output.finishPlayback()
+      #expect(player.position(in: take) == 0)
     }
 
     @Test("A word stops at its own end, not at the end of the file")
     func excerpt() {
       let player = SoundPlayer(output: output)
-      player.toggle([.word(0.5...0.8, in: reference)], label: "word")
+      player.preview([.part(0.5...0.8, in: reference)], label: "word")
       #expect(output.startTimes == [0.35] && output.endTimes == [player.current?.end])
       output.finishPlayback()
       #expect(!player.isPlaying)
@@ -342,8 +412,8 @@
     func lostOutputInPair() throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
-      phone.player.toggle(
-        [.word(0.5...0.8, in: reference), .word(0.6...0.9, in: take)], label: "pair")
+      phone.player.preview(
+        [.part(0.5...0.8, in: reference), .part(0.6...0.9, in: take)], label: "pair")
       phone.audio.onSystemStop?()
       #expect(phone.player.current == nil && phone.player.label == nil && !phone.player.isPlaying)
       phone.audio.finishPlayback()
@@ -700,7 +770,115 @@
       #expect(app.session?.hidesWords == true)
     }
 
-    @Test("Compare, its words and the player stay with the recording they were opened for")
+    @Test("The words belong to the voice, and one place leads to the same place in the other")
+    func voices() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [-7])
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      let id = phone.session.takes[0].id
+      app.path.append(.details(id))
+      let listening = try #require(app.listening)
+      let recording = try #require(listening.clip(.recording))
+      let reference = try #require(listening.clip(.reference))
+      listening.open()
+      #expect(listening.voice == .recording && listening.take?.id == id)
+
+      listening.togglePlayback()
+      let word = try #require(listening.data?.words[3])
+      app.player.seek(recording, to: word.take.lowerBound + 0.05)
+      listening.follow()
+      #expect(listening.token == word.token(in: .recording))
+      listening.listen(to: .reference)
+      #expect(app.player.isPlaying(reference) && listening.take?.id != id)
+      #expect(word.reference.contains(app.player.time))
+      #expect(listening.token == word.token(in: .reference))
+
+      // Words play in this voice and leave the full clip paused where it was.
+      let place = app.player.time
+      listening.hear(1)
+      #expect(app.player.current?.clip == reference && listening.token == 1)
+      #expect(app.player.position(in: reference) == place)
+      phone.audio.finishPlayback()
+      #expect(!app.player.isPlaying && app.player.position(in: reference) == place)
+      #expect(listening.token == 1 && listening.offersMenu(for: 1))
+      listening.togglePlayback()
+      #expect(app.player.isPlaying(reference) && !listening.offersMenu(for: 1))
+      #expect(phone.audio.startTimes.last == place && listening.token != 1)
+
+      // While a pair plays, Play only stops it, and the second voice never starts.
+      listening.compare(word)
+      #expect(app.player.items.map(\.clip) == [reference, recording])
+      #expect(listening.heardVoice == .reference && listening.voice == .reference)
+      let count = phone.audio.played.count
+      listening.togglePlayback()
+      phone.audio.finishPlayback()
+      #expect(!app.player.isPlaying && phone.audio.played.count == count)
+
+      // Paused, the other voice waits too.
+      listening.listen(to: .recording)
+      #expect(!app.player.isPlaying && app.player.position(in: recording) != nil)
+      listening.stop()
+      #expect(app.player.openClip == nil)
+    }
+
+    @Test("Voices whose words don't line up keep their own places and wait for Play")
+    func separateVoices() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [0])
+      phone.retranscribe(takeAt: 0, text: nil)
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      app.path.append(.details(phone.session.takes[0].id))
+      let listening = try #require(app.listening)
+      let recording = try #require(listening.clip(.recording))
+      let reference = try #require(listening.clip(.reference))
+      #expect(listening.data == nil)
+      listening.togglePlayback()
+      phone.audio.currentTime = 1.3
+      app.player.tick()
+      listening.listen(to: .reference)
+      #expect(!app.player.isPlaying && app.player.position(in: reference) == nil)
+      listening.seek(to: 0.4)
+      listening.listen(to: .recording)
+      #expect(!app.player.isPlaying && app.player.position(in: recording) == 1.3)
+      listening.listen(to: .reference)
+      #expect(app.player.position(in: reference) == 0.4)
+
+      // The recording's own chart never moves the reference.
+      listening.seekRecording(to: 0.9)
+      #expect(listening.voice == .recording && app.player.position(in: recording) == 0.9)
+    }
+
+    @Test("Hidden words never play alone, and missing audio is never compared")
+    func hiddenAndMissing() throws {
+      let phone = try PhoneFixture()
+      defer { phone.cleanUp() }
+      phone.addTakes(fridayDB: [0, 0])
+      let app = AppState(model: phone.model)
+      app.open(phone.sessionID)
+      let take = phone.session.takes[0]
+      app.path.append(.details(take.id))
+      let listening = try #require(app.listening)
+      #expect(listening.data != nil && app.canUseAsReference(take))
+      phone.model.setHidesWords(true, for: phone.sessionID)
+      listening.hear(0)
+      #expect(!app.player.isPlaying && listening.data == nil && !app.canUseAsReference(take))
+      phone.model.setHidesWords(false, for: phone.sessionID)
+
+      try FileManager.default.removeItem(at: take.audioURL)
+      #expect(listening.data == nil && !app.canUseAsReference(take))
+      listening.togglePlayback()
+      listening.hear(0)
+      #expect(phone.audio.played.isEmpty)
+      listening.listen(to: .reference)
+      listening.togglePlayback()
+      #expect(phone.audio.played.count == 1)
+    }
+
+    @Test("Measurements and the player stay with the recording they were opened for")
     func olderRecording() throws {
       let phone = try PhoneFixture()
       defer { phone.cleanUp() }
@@ -711,25 +889,23 @@
       let clip = SoundClip(take: second, in: phone.session)
       app.path.append(.details(second.id))
       app.player.toggle(clip)
-      app.path.append(.compare(second.id, word: 5))
-      #expect(app.player.isPlaying(clip))
+      app.path.append(.measurements(second.id))
+      #expect(app.player.isPlaying(clip) && app.listening?.id == second.id)
       let data = try #require(app.comparisonData(for: second.id))
       #expect(data.words.last?.takeEmphasis == -7)
       for word in data.words {
         let time = (word.reference.lowerBound + word.reference.upperBound) / 2
-        let other = data.time(time, fromReference: true)
-        #expect(data.word(at: other, reference: false)?.id == word.id)
+        let other = data.time(time, from: .reference)
+        #expect(data.word(at: other, in: .recording)?.id == word.id)
       }
       app.path.removeLast()
       #expect(app.path == [.practice, .details(second.id)] && app.player.isPlaying(clip))
-      app.path.append(.playback(second.id, recording: second.id))
-      #expect(app.player.isPlaying(clip))
-      app.path.removeLast()
 
-      // A single word is a preview, so it never follows to another screen.
-      app.player.toggle([.word(0.5...0.8, in: clip)], label: "word")
-      app.path.append(.compare(second.id, word: nil))
-      #expect(!app.player.isPlaying)
+      // A single word never follows to another screen, but the full clip keeps its place.
+      app.player.seek(clip, to: 0.4)
+      app.player.preview([.part(0.5...0.8, in: clip)], label: "word")
+      app.path.append(.measurements(second.id))
+      #expect(!app.player.isPlaying && app.player.position(in: clip) == 0.4)
     }
 
     @Test("A clip started in Practice goes on in its own details and back, playing or paused")
@@ -766,12 +942,18 @@
       app.path.removeLast()
       app.path.append(.details(clips[0].id))
       #expect(app.player.isPlaying(reference))
-      app.path.append(.compare(clips[0].id, word: nil))
+      #expect(app.listening?.voice == .reference)
+      app.path.append(.measurements(clips[0].id))
       #expect(app.player.isPlaying(reference))
 
-      app.player.toggle([.word(0.5...0.8, in: reference)], label: "word")
+      app.player.seek(reference, to: 0.4)
+      app.player.preview(
+        [.part(0.5...0.8, in: reference), .part(0.5...0.8, in: clips[0])], label: "pair")
       app.path = [.practice]
-      #expect(app.player.current == nil)
+      let count = phone.audio.played.count
+      phone.audio.finishPlayback()
+      #expect(!app.player.isPlaying && phone.audio.played.count == count)
+      #expect(app.player.openClip == reference && app.player.position(in: reference) == 0.4)
       app.player.toggle(clips[0])
       app.path = []
       #expect(app.player.current == nil)
@@ -1191,10 +1373,10 @@
       let take = phone.session.takes[0]
       app.skip(.suggestion, for: take)
       #expect(app.insight(for: take) == nil)
-      #expect(app.canUndo(.suggestion, for: take))
+      #expect(app.undoable(for: take) == .suggestion)
       phone.retranscribe(takeAt: 0, text: "The review can move to Friday")
       let changed = phone.session.takes[0]
-      #expect(!app.canUndo(.suggestion, for: changed))
+      #expect(app.undoable(for: changed) == nil)
       #expect(app.insight(for: changed) != nil)
     }
 
@@ -1916,9 +2098,13 @@
       startTimes.append(time)
       currentTime = time
     }
-    func play(url: URL, from start: TimeInterval, to end: TimeInterval) throws {
+    private(set) var silences: [TimeInterval] = []
+    func play(
+      url: URL, from start: TimeInterval, to end: TimeInterval, after silence: TimeInterval
+    ) throws {
       try play(url: url, from: start)
       endTimes.append(end)
+      silences.append(silence)
     }
     func pausePlayback() {}
     func stopPlayback() {}

@@ -87,26 +87,14 @@ struct ChartShareLink<Name: View>: View {
   }
 }
 
-struct ShareTakeChart: View {
-  let take: PracticeSession
-  let name: String
-  let plot: AnalysisPlot
-
-  var body: some View {
-    ChartShareLink(take: take, name: name, data: TakePlotData(take, plot: plot)) {
-      Label("Share chart", systemImage: "square.and.arrow.up").fontWeight(.medium)
-        .frame(minHeight: 44)
-    }
-    .padding(.horizontal, 8)
-  }
-}
-
 /// One item from one take. Nothing else goes with it.
 struct ShareTakeSheet: View {
   @Environment(\.dismiss) private var dismiss
   let take: PracticeSession
   let session: CoachingSession
   var plot = AnalysisPlot.pitch
+  /// The comparison on screen, which takes the place of the recording's own chart.
+  var comparison: ComparisonChart?
   @State private var allowsAudio = false
 
   var body: some View {
@@ -116,10 +104,21 @@ struct ShareTakeSheet: View {
       List {
         Section {
           audio(name)
-          ChartShareLink(take: take, name: name, data: data) {
-            RowLabel(
-              title: "Chart image", detail: data.title(of: name),
-              symbol: "chart.xyaxis.line")
+          if let comparison {
+            ShareLink(
+              item: SharedImage(name: "Ichido \(comparison.title.lowercased())") {
+                ChartExport(title: comparison.detail) { comparison.picture }
+              }, preview: SharePreview("\(comparison.title) · \(comparison.detail)")
+            ) {
+              RowLabel(
+                title: comparison.title, detail: comparison.detail, symbol: "chart.xyaxis.line")
+            }
+          } else {
+            ChartShareLink(take: take, name: name, data: data) {
+              RowLabel(
+                title: "Chart image", detail: data.title(of: name),
+                symbol: "chart.xyaxis.line")
+            }
           }
           if !session.hidesWords {
             ShareLink(

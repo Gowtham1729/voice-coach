@@ -12,7 +12,8 @@ struct PlotLine: Equatable {
     var nearest: TimePoint?
     for segment in segments {
       guard let first = segment.first, let last = segment.last,
-        time >= first.time - 0.06, time <= last.time + 0.06 else { continue }
+        time >= first.time - 0.06, time <= last.time + 0.06
+      else { continue }
       for point in segment where abs(point.time - time) <= 0.06 {
         if nearest.map({ abs(point.time - time) < abs($0.time - time) }) ?? true {
           nearest = point
@@ -70,12 +71,13 @@ struct PlotScale: Equatable {
 /// Labels and lines around a plot. The plot itself fills the space it is given.
 struct PlotFrame<Plot: View>: View {
   let scale: PlotScale
-  let startLabel: String
-  let endLabel: String
+  /// Without them the plot has no line of times below it.
+  var startLabel: String?
+  var endLabel: String?
   var tickLabel: (Double) -> String = { $0.formatted(.number.precision(.fractionLength(0))) }
+  @ScaledMetric(relativeTo: .caption) var labelWidth: CGFloat = 30
+  var font = Font.caption
   @ViewBuilder let plot: Plot
-
-  @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 30
 
   var body: some View {
     VStack(spacing: 6) {
@@ -93,14 +95,16 @@ struct PlotFrame<Plot: View>: View {
         plot
       }
       .padding(.leading, labelWidth + 8)
-      HStack {
-        Text(startLabel)
-        Spacer()
-        Text(endLabel)
+      if let startLabel, let endLabel {
+        HStack {
+          Text(startLabel)
+          Spacer()
+          Text(endLabel)
+        }
+        .padding(.leading, labelWidth + 8)
       }
-      .padding(.leading, labelWidth + 8)
     }
-    .font(.caption)
+    .font(font)
     .monospacedDigit()
     .foregroundStyle(Studio.secondary)
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
