@@ -9,6 +9,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, "scripts/device-queue")
 SHA = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
 
+OLDER = "555da082989ce722a830de0fcb76ed02cafedefb"  # the first version agents used
+
 FAKE_HC = """#!/bin/sh
 cd "${0%/*}/herdr" && echo "$2" >> calls
 [ -e hang ] && exec sleep 60
@@ -49,9 +51,9 @@ class Terminal:
         self.test.herdr(**{self.address: dict({"address": self.address, "created_ms": self.born, "pid": self.process.pid,
                                                "state": state, "status": {"state": "working"}}, **more)})
 
-    def start(self, *argv, **env):
+    def start(self, *argv, tool=TOOL, **env):
         self.count += 1
-        job = {"id": self.count, "argv": [TOOL, *argv], "env": dict({"HC_TERMINAL_ID": self.address}, **env)}
+        job = {"id": self.count, "argv": [tool, *argv], "env": dict({"HC_TERMINAL_ID": self.address}, **env)}
         self.process.stdin.write(json.dumps(job) + "\n")
         self.process.stdin.flush()
         return self.count
@@ -548,6 +550,224 @@ class DeviceQueueTests(unittest.TestCase):
         a.run("release", a.token("GOW-1", "iphone", "--rev", SHA))
         self.assertEqual(self.view("iphone")["holders"][0]["ticket"], "GOW-2")
 
+    def human(self, switch=None):
+        """Switch as someone who just looked, or only look."""
+        view = json.loads(self.boss.run("status", "--json")[1])["human_use"]
+        if switch:
+            code, out = self.boss.run("human", switch, "--expect", str(view["changes"]), "--json")
+            self.assertEqual(code, 0, out)
+            view = json.loads(out)
+        return view["state"], (view["waiting_for"] or {}).get("ticket")
+
+    def switch(self, switch, expect):
+        code, out = self.boss.run("human", switch, "--expect", str(expect), "--json")
+        view = json.JSONDecoder().raw_decode(out[out.index("{"):])[0]
+        return code, view["state"], view["changes"], view["changed"]
+
+    def older_copy(self):
+        """The script as first rolled out, which knows nothing about human use."""
+        found = subprocess.run(["git", "-C", ROOT, "show", OLDER + ":scripts/device-queue"], stdout=subprocess.PIPE)
+        if found.returncode:
+            self.skipTest("commit %s is not in this checkout" % OLDER)
+        path = self.dir + "/herdr/older-device-queue"
+        with open(path, "wb") as file:
+            file.write(found.stdout)
+        os.chmod(path, 0o700)
+        return path
+
+    def test_person_gets_the_phone_after_the_holder_releases(self):
+        self.open("sim", "iphone")
+        a, b, c = (self.terminal("t%d" % n) for n in (1, 2, 3))
+        token = a.token("GOW-1", "iphone", "--rev", SHA)
+        waits = [b.start("request", "GOW-2", "iphone", "--rev", SHA, "--wait")]
+        self.until("#2 ")
+        waits.append(c.start("request", "GOW-3", "iphone", "--rev", SHA, "--wait"))
+        self.until("#3 ")
+        self.assertEqual(self.human(), ("off", None))
+        self.assertEqual(a.run("check", token)[0], 0)
+        self.assertEqual(self.human("on"), ("finishing", "GOW-1"))
+        first = self.rows("SELECT * FROM human_use")
+        self.assertEqual(self.human("on"), ("finishing", "GOW-1"))  # a second tap
+        self.assertEqual(self.rows("SELECT * FROM human_use"), first)
+        self.assertHeld(1)  # nothing is forced
+        self.assertEqual(self.view("iphone")["holders"][0]["flags"], ["handback_requested"])
+        self.assertFalse(self.view("iphone")["holders"][0]["stuck"])
+        self.assertEqual(a.run("check", token)[0], 5)
+        self.assertIn("A person asked", a.run("request", "GOW-1", "iphone", "--rev", SHA)[1])
+        self.assertEqual(a.run("installed", token, "--rev", SHA)[0], 0)  # finishing may still be recorded
+        sim = b.token("GOW-2")  # other resources go on
+        self.assertEqual(b.run("check", sim)[0], 0)
+        self.assertEqual(a.run("release", token)[0], 0)
+        self.assertEqual(self.human(), ("ready", None))
+        self.assertIn("a person has it", self.status())
+        self.assertEqual([a.run("check", token)[0], a.run("check", "dq-wrong")[0]], [4, 1])
+        self.assertEqual([t.run("check", "GOW-2", "iphone")[0] for t in (a, b)], [4, 4])  # not theirs, and still queued
+        self.assertEqual(a.run("request", "GOW-4", "iphone", "--rev", SHA)[0], 75)
+        self.assertEqual([q["ticket"] for q in self.view("iphone")["queue"]], ["GOW-2", "GOW-3", "GOW-4"])
+        self.assertEqual(self.human("off"), ("off", None))
+        self.assertIn("HELD #2", b.result(waits[0], 5)[1])
+        self.assertEqual(self.human("off"), ("off", None))
+        self.assertHeld(2, 4)
+        code, out = b.run("check", "GOW-2", "iphone")
+        self.assertEqual((code, out), (0, "GO #2 GOW-2 iphone %s\nhuman use change 2\n" % SHA))
+        self.assertEqual(self.view("iphone")["holders"][0]["ticket"], "GOW-2")
+        self.assertNotIn(waits[1], c.answers)
+
+    def test_older_copies_cannot_grant_the_phone_to_anyone(self):
+        older = self.older_copy()
+        for kind in ("sim", "iphone"):
+            self.assertEqual(self.boss.run("open", kind, tool=older)[0], 0)
+        a, b, c = (self.terminal("t%d" % n) for n in (1, 2, 3))
+        ask = ("iphone", "--rev", SHA)
+        token = re.search(r"token (\S+)", a.run("request", "GOW-1", *ask, tool=older)[1]).group(1)
+        wait = b.start("request", "GOW-2", *ask, "--wait", tool=older)  # already waiting when the queue is upgraded
+        self.until("#2 ")
+        kept = "SELECT id, ticket, address, state, asked, granted, token, token_hash FROM requests ORDER BY id"
+        before = self.rows(kept)
+        self.assertEqual(self.human(), ("off", None))
+        self.assertEqual(self.rows("SELECT name FROM sqlite_master WHERE name LIKE 'human%'"), [])  # reading upgrades nothing
+        self.assertEqual(self.human("on"), ("finishing", "GOW-1"))
+        self.assertEqual(self.rows(kept), before)
+        self.assertEqual(self.rows("PRAGMA user_version"), [(1,)])
+        self.assertEqual(a.run("release", token, tool=older)[0], 0)
+        self.assertEqual(self.human(), ("ready", None))
+        for command in (("open", "iphone"), ("pause", "iphone"), ("open", "iphone")):
+            self.assertEqual(self.boss.run(*command, tool=older)[0], 0)
+        self.assertEqual(c.run("request", "GOW-3", *ask, tool=older)[0], 75)
+        self.assertEqual(b.run("request", "GOW-2", *ask, tool=older)[0], 75)
+        self.assertHeld()
+        sim = c.run("request", "GOW-3", "sim", tool=older)  # an old copy's other work is not disturbed
+        self.assertEqual(sim[0], 0, sim[1])
+        self.assertEqual(c.run("release", re.search(r"token (\S+)", sim[1]).group(1), tool=older)[0], 0)
+        self.assertEqual(self.boss.run("status", "--json", tool=older)[0], 0)
+        before = self.rows("SELECT * FROM requests ORDER BY id")
+        self.boss.run("pause", "iphone", tool=older)  # adopt needs that
+        for ticket, terminal in (("GOW-9", "t1"), ("GOW-2", "t2")):  # someone new, and someone waiting
+            code, out = self.boss.run("adopt", ticket, "iphone", "--terminal", terminal, "--rev", SHA, tool=older)
+            self.assertEqual(code, 3, out)
+            self.assertNotIn("ADOPTED", out)
+        self.assertEqual(self.rows("SELECT * FROM requests ORDER BY id"), before)
+        self.assertEqual(self.boss.run("open", "iphone", tool=older)[0], 0)
+        self.assertNotIn(wait, b.answers)
+        self.human("off")
+        self.assertIn("HELD #2", b.result(wait, 5)[1])
+        self.assertHeld(2)
+        token = b.token("GOW-2", *ask)
+        self.assertEqual(b.run("release", token, tool=older)[0], 0)  # rollback: the old copy grants normally again
+        self.assertHeld(3)
+        self.boss.run("pause", "iphone", tool=older)
+        c.run("release", c.token("GOW-3", *ask), tool=older)
+        self.assertIn("ADOPTED", self.boss.run("adopt", "GOW-9", "iphone", "--terminal", "t1", "--rev", SHA, tool=older)[1])
+
+    def test_old_views_cannot_undo_a_newer_request(self):
+        self.open("iphone")
+        a = self.terminal("t1")
+        token = a.token("GOW-1", "iphone", "--rev", SHA)
+        self.assertEqual(self.switch("off", 0), (0, "off", 0, False))  # nothing to do, and nothing is stored
+        self.assertEqual(self.rows("SELECT name FROM sqlite_master WHERE name LIKE 'human%'"), [])
+        self.assertEqual(self.switch("on", 0), (0, "finishing", 1, True))  # hold A
+        self.assertEqual(self.switch("on", 0), (6, "finishing", 1, False))  # its retry: look again, nothing changed
+        self.assertEqual(self.switch("on", 1), (0, "finishing", 1, False))  # a second tab that already sees it
+        self.assertEqual(self.switch("off", 1), (0, "off", 2, True))
+        self.assertEqual(self.switch("off", 1), (6, "off", 2, False))
+        self.assertEqual(self.switch("on", 0), (6, "off", 2, False))  # a late "on" from A doesn't bring it back
+        self.assertEqual(self.switch("on", 2), (0, "finishing", 3, True))  # hold B
+        for expect in (0, 1):
+            self.assertEqual(self.switch("off", expect), (6, "finishing", 3, False))  # A's old tab can't return B
+        self.assertEqual(self.switch("on", 0), (6, "finishing", 3, False))
+        self.assertEqual(self.switch("off", 9), (6, "finishing", 3, False))
+        self.assertEqual(self.boss.run("human", "off")[0], 2)  # the number is required
+        self.assertEqual(self.switch("off", 3), (0, "off", 4, True))
+        self.assertIn("change 4", self.status())  # a quick on and off still shows
+        self.assertIn("human use change 4", a.run("check", token)[1])
+        view = json.loads(self.boss.run("status", "--json")[1])["human_use"]
+        self.assertEqual((view["state"], view["requested_at"], view["changes"]), ("off", None, 4))
+        self.assertRegex(view["changed_at"], "Z$")
+
+    def test_many_taps_at_once_are_one_change(self):
+        self.open("iphone")
+        for expect, switch in enumerate(("on", "off", "on")):
+            jobs = [self.boss.start("human", switch, "--expect", str(expect), "--json") for _ in range(6)]
+            results = [self.boss.result(job) for job in jobs]
+            self.assertEqual(sorted(code for code, _ in results), [0] + [6] * 5)
+            self.assertEqual(sum('"changed": true' in out for _, out in results), 1)
+        self.assertEqual(self.rows("SELECT wanted, changes FROM human_use"), [(1, 3)])
+
+    def test_person_racing_releases_and_grants(self):
+        older = self.older_copy()
+        self.open("iphone")
+        a, b = self.terminal("t1"), self.terminal("t2")
+        for n in range(8):
+            token = a.token("GOW-1", "iphone", "--rev", SHA)
+            b.run("request", "GOW-2", "iphone", "--rev", SHA)
+            jobs = [(a, a.start("release", token, tool=(TOOL, older)[n % 2])), (self.boss, self.boss.start("human", "on", "--expect", str(2 * n))),
+                    (b, b.start("request", "GOW-2", "iphone", "--rev", SHA, tool=(older, TOOL)[n % 2]))]
+            for terminal, job in jobs:
+                self.assertIn(terminal.result(job)[0], (0, 75))
+            state, ticket = self.human()
+            held = self.rows("SELECT ticket FROM requests WHERE state = 'held'")
+            self.assertEqual((state, held), ("finishing", [("GOW-2",)]) if ticket else ("ready", []))
+            self.human("off")
+            b.run("release", b.token("GOW-2", "iphone", "--rev", SHA))
+
+    def test_person_and_pause_are_independent(self):
+        self.open("iphone")
+        a, b = self.terminal("t1"), self.terminal("t2")
+        a.token("GOW-1", "iphone", "--rev", SHA)
+        b.run("request", "GOW-2", "iphone", "--rev", SHA)
+        self.boss.run("pause", "iphone", "cable")
+        self.human("on")
+        a.die()
+        a.record("finished")
+        self.assertEqual(self.human(), ("finishing", "GOW-1"))  # its work may still be running
+        self.assertEqual(self.boss.run("revoke", "1", "--reason", "stuck")[0], 1)
+        self.assertEqual(self.boss.run("revoke", "1", "--reason", "checked", "--stopped")[0], 0)
+        self.assertEqual(self.human(), ("ready", None))
+        self.assertEqual(self.boss.run("adopt", "GOW-3", "iphone", "--terminal", "t2", "--rev", SHA)[0], 1)
+        self.human("off")
+        self.assertHeld()  # still paused
+        self.assertIn("PAUSED: cable", self.status())
+        self.human("on")
+        self.open("iphone")
+        self.assertHeld()  # opening doesn't end human use
+        self.human("off")
+        self.assertHeld(2)
+
+    def test_killed_human_commands_leave_one_answer(self):
+        self.open("iphone")
+        a, b = self.terminal("t1"), self.terminal("t2")
+        for n in range(10):
+            seen = json.loads(self.boss.run("status", "--json")[1])["human_use"]["changes"]
+            self.boss.start("human", "on" if n % 2 else "off", "--expect", str(seen))
+            time.sleep(0.02 * (n % 7))
+            subprocess.run(["pkill", "-KILL", "-P", str(self.boss.process.pid)])
+        self.human("on")
+        self.assertEqual(self.rows("PRAGMA integrity_check"), [("ok",)])
+        self.assertEqual(a.run("request", "GOW-1", "iphone", "--rev", SHA)[0], 75)
+        db = sqlite3.connect(self.dir + "/queue.sqlite3")  # killed after storing "off", before granting
+        db.execute("UPDATE human_use SET wanted = 0")
+        db.commit()
+        db.close()
+        b.run("request", "GOW-2", "iphone", "--rev", SHA)
+        self.assertHeld(1)
+
+    def test_check_only_reads(self):
+        self.assertEqual(self.boss.run("check", "dq-none")[0], 1)
+        self.assertFalse(os.path.exists(self.dir + "/queue.sqlite3"))
+        self.open("iphone")
+        token = self.terminal("t1").token("GOW-1", "iphone", "--rev", SHA)
+        self.human("on")
+        with open(self.dir + "/queue.sqlite3", "rb") as file:
+            before = file.read()
+        os.chmod(self.dir, 0o500)
+        try:
+            self.assertEqual(self.boss.run("check", token)[0], 5)
+            self.assertEqual(self.terminals[-1].run("check", "GOW-1", "iphone")[0], 5)
+        finally:
+            os.chmod(self.dir, 0o700)
+        with open(self.dir + "/queue.sqlite3", "rb") as file:
+            self.assertEqual(file.read(), before)
+
     def test_pause_and_revoke(self):
         self.open()
         a, b = self.terminal("t1"), self.terminal("t2")
@@ -592,7 +812,7 @@ class DeviceQueueTests(unittest.TestCase):
         for private in tokens + ["dq-", "PRIVATE", "token\"", "hash", "pid"]:
             self.assertNotIn(private, out)
         view = json.loads(out)
-        self.assertEqual(list(view), ["schema_version", "generated_at", "queue", "message", "thresholds", "resources", "phone"])
+        self.assertEqual(list(view), ["schema_version", "generated_at", "queue", "message", "thresholds", "resources", "phone", "human_use"])
         self.assertEqual((view["schema_version"], view["queue"]), (1, "ready"))
         self.assertEqual([r["kind"] for r in view["resources"]], ["sim", "iphone", "cloud", "path"])
         self.assertEqual([r["capacity"] for r in view["resources"]], [2, 1, None, 1])
@@ -638,6 +858,7 @@ class DeviceQueueTests(unittest.TestCase):
             os.chmod(self.dir, 0o700)
         self.assertEqual(files(), before)
         self.assertHeld()
+        self.assertEqual(self.human(), ("off", None))
 
     def test_killed_commands_leave_a_usable_queue(self):
         self.open()

@@ -30,8 +30,33 @@ scripts/device-queue log                            # finished requests, wait an
 - A new `--rev` on a queued iPhone request keeps your place.
 - Keep your token to yourself. Don't put it in messages, tickets or files. If you lose it, repeat your `request`.
 - **Codex agents** add `--pass-file <path>` to `request` and `cancel`. Codex runs commands outside your terminal, so the tool can't see who you are. The coordinator sends each Codex terminal the path of its private file once. Don't open, copy or share the file.
+- **Before each install, launch or test,** run `check`. Exit code 0 means go on. 5 means a person asked for the iPhone, so start nothing new, finish safely and release. Anything else means don't start.
+
+  ```sh
+  scripts/device-queue check GOW-20 iphone
+  ```
+
+  You keep the iPhone until you release it, so a request that arrives just after a check is safe.
+- `check` also shows a human use change number. If it differs from your last preflight, a person may have used the phone. Run the preflight again and confirm that the app is in its normal sample state. The recorded build doesn't prove that.
 - To avoid two agents waiting for each other, take resources in this order: folder, cloud, simulator, iPhone.
 - Release only when your builds, runs and device use have stopped. If you release the iPhone without `installed`, its build shows as unknown.
+
+## A person takes the iPhone
+
+Fleet does this with a switch. The same commands work in any terminal on this Mac. Agents never run them on their own.
+
+```sh
+scripts/device-queue status                       # shows "human use: … (change 4)"
+scripts/device-queue human on --expect 4          # take it
+scripts/device-queue human off --expect 5         # return it
+```
+
+- `--expect` is the change number you saw. If it has moved on, nothing changes and the exit code is 6. So an old window can't undo a newer request.
+- **Exit code 0 means stored, not that the phone is free.** While `status` says an agent is finishing, wait. When it says a person has it, the phone is yours.
+- No agent gets the iPhone while this is on, even with an older copy of the script. Everyone keeps their place, and other resources carry on.
+- The agent using the phone isn't interrupted. If its terminal ended, the coordinator checks and clears it as usual.
+- Returning it lets the first in line have it, unless the coordinator paused the iPhone. Pausing is separate, and neither changes the other.
+- The build shown is the last one an agent recorded. You may have installed another.
 
 ## Coordinator
 
@@ -65,6 +90,10 @@ scripts/device-queue request GOW-12 sim --wait --pass-file <path>
 
 The file works as long as that terminal lives. Running `pass` again replaces it, and slots and places are kept. Requests made with it are granted automatically like any other.
 
+**Adding human use to a queue that's already running.** Replace the script. That changes nothing in the queue. The first `human on` adds one table and one trigger in the same step as the request. Requests, tokens and order stay as they are, and older copies keep working. While it's on, an older copy leaves everyone queued, and its `adopt` fails for the iPhone.
+
+**Going back to the older script.** Run `human off` first, because the older script can't. Then put the older script back. Leave the table and trigger, which do nothing while it's off. If you went back too early, run `human off` from a copy that has it.
+
 **Stuck slots.** `status` marks these. Nothing is ever taken away because of its age.
 
 | Mark | What to do |
@@ -83,8 +112,11 @@ The file works as long as that terminal lives. Running `pass` again replaces it,
 
 - `resources` always lists `sim`, `iphone`, `cloud` and `path`, each with `capacity` (null when not set, per folder for `path`), `in_use`, `open`, `note`, `holders` and `queue`.
 - Each holder or queued request has `id`, `slot` (such as `sim-1`, steady while held), `ticket`, `terminal`, `state`, `place`, `revision`, `path`, `asked_at`, `granted_at`, `wait_seconds`, `run_seconds`, `old`, `stuck`, `flags`, `owner`, `activity`, `activity_seconds` and `adopted`.
-- `flags` can hold `old`, `quarantined`, `owner_unconfirmed`, `owner_idle` and `token_not_collected`.
+- `flags` can hold `old`, `quarantined`, `owner_unconfirmed`, `owner_idle`, `token_not_collected` and `handback_requested`. The last one doesn't count as `stuck`.
 - When `queue` is `not_created`, the four resources are still listed with `in_use` 0 and `open` false. When it is `unavailable`, `in_use`, `open` and `capacity` are null, because the real use isn't known.
+- `human_use` has `state`, `requested_at`, `waiting_for` (`id`, `ticket` and `terminal`), `changes` and `changed_at`. `state` is `off`, `finishing` while an agent still holds the iPhone, `ready` when nobody does, or null when `unavailable`. It comes from the same read as `holders`. If the field is missing, the script is too old to switch it.
+- `changes` goes up by one each time and is never reset. If `changed_at` is later than `phone.recorded_at`, treat the build as history.
+- `human on|off --expect <changes> --json` prints the same object plus `changed`, which is true only for the call that made the change. It prints it for exit codes 0 and 6. After any other result, read `status --json` again.
 - `phone.revision` is null when the iPhone's build is unknown.
 
 New fields can appear in version 1. Any other change raises the version. Tokens, passes, their hashes, command lines and chat are never included.

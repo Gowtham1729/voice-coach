@@ -13,7 +13,8 @@ SCHEMA = 1
 DATABASE = os.path.join(STATE, "queue.sqlite3")
 HEARTBEAT = 30  # seconds between safety checks while waiting; a change wakes it at once
 OLD_RUN, OLD_WAIT, IDLE = 60 * 60, 30 * 60, 10 * 60  # only change what status says, never who holds a slot
-OK, REFUSED, UNSURE, ENDED, QUEUED, TIMED_OUT = 0, 1, 3, 4, 75, 124  # OK from `request` always means you hold it
+OK, REFUSED, UNSURE, ENDED, HANDBACK, STALE, QUEUED, TIMED_OUT = 0, 1, 3, 4, 5, 6, 75, 124  # OK from `request` always means you hold it
+HAND_BACK = "A person asked for the iPhone. Start nothing new, finish safely and release it."
 KINDS = ["sim", "iphone", "cloud", "path"]
 
 TABLES = """
@@ -30,6 +31,18 @@ CREATE TABLE passes (address TEXT NOT NULL, born INTEGER NOT NULL, pass_hash TEX
 CREATE TABLE phone (one INTEGER PRIMARY KEY CHECK (one = 1), revision TEXT, ticket TEXT, at REAL);
 INSERT INTO phone (one) VALUES (1);
 """
+
+# Whether a person wants the iPhone, and how often that changed. The trigger skips every grant while they do, so older
+# copies of this script, which don't know about it, can't hand the phone out either. Only `adopt` sets adopted, and it
+# reports success without looking, so it fails instead. Added on first use; older copies can still use the queue.
+HUMAN_USE = ("CREATE TABLE IF NOT EXISTS human_use (one INTEGER PRIMARY KEY CHECK (one = 1), wanted INTEGER NOT NULL, "
+             "changes INTEGER NOT NULL, changed REAL)",
+             "INSERT OR IGNORE INTO human_use VALUES (1, 0, 0, NULL)",
+             "CREATE TRIGGER IF NOT EXISTS human_use_first BEFORE UPDATE OF state ON requests "
+             "WHEN NEW.kind = 'iphone' AND NEW.state = 'held' AND OLD.state != 'held' "
+             "AND EXISTS (SELECT 1 FROM human_use WHERE wanted = 1) "
+             "BEGIN SELECT CASE WHEN NEW.adopted THEN RAISE(ABORT, 'a person asked for the iPhone') "
+             "ELSE RAISE(IGNORE) END; END")
 
 
 class Stop(Exception):
@@ -90,6 +103,26 @@ def enqueue(db, ticket, owner, kind, path, revision):
                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)",
                       (ticket, owner["address"], owner["born"], owner["pid"], owner["pid_start"], kind, path, revision,
                        time.time())).lastrowid
+
+
+def human_use(db):
+    """Whether a person wants the iPhone, and who still has it. Only reads, also before the first use."""
+    view = {"state": "off", "requested_at": None, "waiting_for": None, "changes": 0, "changed_at": None}
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'human_use'").fetchone():
+        return view
+    row = db.execute("SELECT * FROM human_use").fetchone()
+    view.update(changes=row["changes"], changed_at=stamp(row["changed"]))
+    if not row["wanted"]:
+        return view
+    holder = db.execute("SELECT * FROM requests WHERE kind = 'iphone' AND state = 'held'").fetchone()
+    view.update(state="finishing" if holder else "ready", requested_at=view["changed_at"])
+    if holder:
+        view["waiting_for"] = {"id": holder["id"], "ticket": holder["ticket"], "terminal": holder["address"]}
+    return view
+
+
+def person_wants_phone(db):
+    return human_use(db)["state"] != "off"
 
 
 def finish(db, row, state, note=None):
@@ -213,8 +246,10 @@ def overlap(a, b):
 def grant(db, checked):
     """Give free slots to the first in line, if they were just seen alive. Call inside a Change.
     Returns those first in line that still need checking."""
-    unchecked = []
+    unchecked, person = [], person_wants_phone(db)
     for resource in db.execute("SELECT * FROM resources WHERE open = 1 AND capacity IS NOT NULL").fetchall():
+        if resource["kind"] == "iphone" and person:
+            continue
         rows, ahead = open_requests(db, resource["kind"]), []
         held = [r for r in rows if r["state"] == "held"]
         for row in (r for r in rows if r["state"] == "queued"):
@@ -350,14 +385,19 @@ def report(db, number):
         row = db.execute("SELECT * FROM requests WHERE id = ?", (number,)).fetchone()
         others = [r for r in open_requests(db, row["kind"]) if r["id"] < number and r["state"] == "queued"]
         resource = db.execute("SELECT * FROM resources WHERE kind = ?", (row["kind"],)).fetchone()
+        person = row["kind"] == "iphone" and person_wants_phone(db)
     if row["state"] == "held":
         print("HELD #%d %s %s after waiting %s" % (number, row["ticket"], label(row), age(row["granted"] - row["asked"])))
         print("token %s" % row["token"])
+        if person:
+            print(HAND_BACK)
         return OK
     if row["state"] == "queued":
+        why = "" if resource["open"] and resource["capacity"] else ", not open yet"
+        if person:
+            why += ", a person is using the iPhone"
         print("QUEUED #%d %s %s, place %d%s. Don't use it yet." % (
-            number, row["ticket"], label(row), in_the_way(row, others) + 1,
-            "" if resource["open"] and resource["capacity"] else ", not open yet"))
+            number, row["ticket"], label(row), in_the_way(row, others) + 1, why))
         return QUEUED
     print("ENDED #%d %s: %s" % (number, row["state"], row["note"] or "no reason given"))
     return ENDED
@@ -448,28 +488,84 @@ def cancel(db, args):
     return OK
 
 
+def read_only():
+    """The queue, opened so that nothing can be created or changed."""
+    db = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(DATABASE), uri=True, timeout=5, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    db.execute("BEGIN")
+    if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
+        raise Stop("Another version of device-queue wrote this queue.", UNSURE)
+    return db
+
+
+def check_slot(args):
+    """Before each new device action. Whoever holds the iPhone keeps it until release, so a request that comes in
+    right after this can't hand the phone to someone else mid-action."""
+    if not os.path.exists(DATABASE):
+        raise Stop("Nobody has used the queue yet. Don't start.")
+    db = read_only()
+    if args.resource:
+        kind, path = args.resource
+        row = find_open(db, ticket_name(args.target), caller(db, args.pass_file), kind, path)
+    else:
+        row = by_token(db, args.target)
+    if row is None or row["state"] != "held":
+        raise Stop("You don't hold that slot. Don't use it.", ENDED)
+    person = human_use(db)
+    if row["kind"] == "iphone" and person["state"] != "off":
+        raise Stop(HAND_BACK, HANDBACK)
+    print("GO #%d %s %s%s" % (row["id"], row["ticket"], label(row), " " + row["revision"] if row["revision"] else ""))
+    if row["kind"] == "iphone":
+        print("human use change %d" % person["changes"])
+    return OK
+
+
+def human(db, args):
+    """Say what a person wants, based on the change number they saw. Someone acting on an old view changes nothing."""
+    wanted = args.switch == "on"
+    with Change(db):
+        now = human_use(db)
+        stale = now["changes"] != args.expect
+        changed = not stale and (now["state"] != "off") != wanted
+        if changed:
+            for statement in HUMAN_USE:
+                db.execute(statement)
+            db.execute("UPDATE human_use SET wanted = ?, changes = changes + 1, changed = ?", (wanted, time.time()))
+        view = dict(human_use(db), changed=changed)
+    settle(db)
+    print(json.dumps(view, indent=2) if args.json else "%s (change %d)" % (describe_human_use(view), view["changes"]))
+    if stale:
+        raise Stop("This changed since number %d. Nothing changed. Look again first." % args.expect, STALE)
+    return OK
+
+
+def describe_human_use(view):
+    if view["state"] == "finishing":
+        return "person asked for it, %(ticket)s in %(terminal)s (#%(id)d) is finishing" % view["waiting_for"]
+    return "a person has it" if view["state"] == "ready" else "not in use by a person"
+
+
 def snapshot():
     """The `status --json` contract, version 1. It only reads: nothing is created, changed, granted or woken."""
     result = {"schema_version": 1, "generated_at": stamp(time.time()), "queue": "ready", "message": None,
               "thresholds": {"old_run_seconds": OLD_RUN, "old_wait_seconds": OLD_WAIT, "idle_seconds": IDLE},
-              "resources": [], "phone": {"revision": None, "ticket": None, "recorded_at": None}}
+              "resources": [], "phone": {"revision": None, "ticket": None, "recorded_at": None},
+              "human_use": {"state": None, "requested_at": None, "waiting_for": None, "changes": None, "changed_at": None}}
 
     def without_data(queue, message, in_use=None, is_open=None):
         blank = {"capacity": None, "in_use": in_use, "open": is_open, "note": None, "holders": [], "queue": []}
         return dict(result, queue=queue, message=message, resources=[dict({"kind": kind}, **blank) for kind in KINDS])
 
     if not os.path.exists(DATABASE):
+        result["human_use"].update(state="off", changes=0)
         return without_data("not_created", "Nobody has used the queue yet.", 0, False)
     try:
-        db = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(DATABASE), uri=True, timeout=5, isolation_level=None)
-        db.row_factory = sqlite3.Row
-        db.execute("BEGIN")
-        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
-            return without_data("unavailable", "Another version of device-queue wrote this queue.")
+        db = read_only()
         resources = db.execute("SELECT * FROM resources").fetchall()
         rows, phone = open_requests(db), db.execute("SELECT * FROM phone").fetchone()
+        person = human_use(db)
         db.close()
-    except sqlite3.Error as error:
+    except (sqlite3.Error, Stop) as error:
         return without_data("unavailable", str(error))
     now, owners, deadline = time.time(), {}, time.monotonic() + 5
     for row in rows:
@@ -484,6 +580,10 @@ def snapshot():
             "holders": [describe(r, None, owners, now) for r in sorted(held, key=lambda r: r["slot"])],
             "queue": [describe(r, place, owners, now) for place, r in enumerate(queued, 1)]})
     result["phone"] = {"revision": phone["revision"], "ticket": phone["ticket"], "recorded_at": stamp(phone["at"])}
+    result["human_use"] = person
+    if person["state"] == "finishing":
+        for holder in result["resources"][KINDS.index("iphone")]["holders"]:
+            holder["flags"].append("handback_requested")
     return result
 
 
@@ -536,6 +636,10 @@ def status(args):
         if kind == "iphone":
             print("  build on phone: %s%s" % (view["phone"]["revision"] or "unknown",
                                               "  (%s)" % view["phone"]["ticket"] if view["phone"]["ticket"] else ""))
+            person = view["human_use"]
+            if (person["changed_at"] or "") > (view["phone"]["recorded_at"] or ""):
+                print("  a person may have changed the phone since, so that build is only the last one recorded")
+            print("  human use: %s (change %d)" % (describe_human_use(person), person["changes"]))
         for row in resource["holders"] + resource["queue"]:
             times = "waiting " + age(row["wait_seconds"])
             if row["state"] == "held":
@@ -574,6 +678,8 @@ def adopt(db, args):
         resource = db.execute("SELECT * FROM resources WHERE kind = ?", (kind,)).fetchone()
         if resource["open"]:
             raise Stop("Pause %s first, so nothing is granted meanwhile." % kind)
+        if kind == "iphone" and person_wants_phone(db):
+            raise Stop("A person asked for the iPhone. Nothing changed.")
         row = find_open(db, args.ticket, owner, kind, path)
         if row and row["state"] == "held":
             print("Already held as #%d. Nothing changed." % row["id"])
@@ -680,6 +786,14 @@ def main():
     command = add("cancel", cancel, "leave the queue")
     add_slot(command)
     add_pass(command)
+    command = add("check", None, "before each device action: do you still hold your slot, and does nobody want it back?")
+    command.add_argument("target", metavar="token|ticket")
+    command.add_argument("resource", type=resource_name, nargs="?", help="with a ticket: sim, iphone, cloud or path:<folder>")
+    add_pass(command)
+    command = add("human", human, "a person takes the iPhone (on) or returns it (off)")
+    command.add_argument("switch", choices=["on", "off"])
+    command.add_argument("--expect", type=int, required=True, metavar="N", help="the change number `status` showed")
+    command.add_argument("--json", action="store_true")
     command = add("adopt", adopt, "coordinator: record someone already using a paused resource")
     add_slot(command)
     command.add_argument("--terminal", required=True)
@@ -699,10 +813,14 @@ def main():
     command.add_argument("--stopped", action="store_true", help="you checked that its builds, runs and device use have stopped")
     args = parser.parse_args()
     try:
-        return status(args) if args.command == "status" else args.run(connect(), args)
+        if args.command == "status":
+            return status(args)
+        return check_slot(args) if args.command == "check" else args.run(connect(), args)
     except Stop as stop:
         print("device-queue: %s" % stop, file=sys.stderr)
         return stop.code
+    except argparse.ArgumentTypeError as error:
+        parser.error(str(error))
     except sqlite3.Error as error:
         print("device-queue: can't use %s (%s). It was left as it is." % (STATE, error), file=sys.stderr)
         return UNSURE
